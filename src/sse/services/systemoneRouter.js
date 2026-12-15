@@ -11,6 +11,22 @@ import {
 } from "open-sse/services/systemoneRouter.js";
 
 /**
+ * Normalize the configured router models into an ordered list.
+ * A single string (legacy config) becomes a one-entry list; an array keeps the
+ * user's order, which is the failover order (first working router wins).
+ *
+ * @param {string|string[]} routerModel
+ * @returns {string[]}
+ */
+export function normalizeRouterModels(routerModel) {
+  const list = Array.isArray(routerModel) ? routerModel : [routerModel];
+  const cleaned = list
+    .filter((m) => typeof m === "string" && m.trim())
+    .map((m) => m.trim());
+  return cleaned.length > 0 ? cleaned : [DEFAULT_SYSTEMONE_ROUTER_MODEL];
+}
+
+/**
  * Dispatch an in-process System One decision evaluation for a combo request.
  * Resolves the configured router model's provider and credentials, sends the choice
  * query with a short timeout, and returns the parsed routing decision.
@@ -18,10 +34,13 @@ import {
  * Never throws: on missing credentials, timeout, or upstream failure, returns null
  * so combo dispatch fails open to standard model ordering.
  *
+ * When several router models are configured they are tried in order — a failing
+ * or unconfigured router falls through to the next one.
+ *
  * @param {object} opts
  * @param {object} opts.body - Client request body
  * @param {string[]} opts.models - Combo model candidate array
- * @param {string} [opts.routerModel] - System One router model (defaults to oc/jev-1.13-free)
+ * @param {string|string[]} [opts.routerModel] - System One router model(s), in failover order
  * @param {object} [opts.log] - Logger
  * @param {number} [opts.timeoutMs=DEFAULT_SYSTEMONE_TIMEOUT_MS] - Hard ceiling for router evaluation
  * @returns {Promise<{ choice: string, confidence: number|null, probabilities: Record<string, number>|null } | null>}
@@ -35,10 +54,6 @@ export async function resolveSmartChoice({
 }) {
   if (!Array.isArray(models) || models.length <= 1) return null;
 
-  const targetModel = (typeof routerModel === "string" && routerModel.trim())
-    ? routerModel.trim()
-    : DEFAULT_SYSTEMONE_ROUTER_MODEL;
-
   const state = extractPromptState(body);
   if (!state) {
     log?.debug?.("COMBO", "smart-router: empty prompt state, skipping classification");
@@ -48,6 +63,28 @@ export async function resolveSmartChoice({
   const criteria = buildChoiceCriteria(models);
   if (Object.keys(criteria).length === 0) return null;
 
+  const routerModels = normalizeRouterModels(routerModel);
+  for (let i = 0; i < routerModels.length; i++) {
+    const route = await evaluateRouterModel({
+      targetModel: routerModels[i],
+      state,
+      criteria,
+      log,
+      timeoutMs,
+    });
+    if (route) return route;
+    if (i < routerModels.length - 1) {
+      log?.warn?.("COMBO", `smart-router: "${routerModels[i]}" failed, trying next router "${routerModels[i + 1]}"`);
+    }
+  }
+  return null;
+}
+
+/**
+ * Run one System One evaluation against a single router model.
+ * Returns the parsed route, or null when that router cannot answer.
+ */
+async function evaluateRouterModel({ targetModel, state, criteria, log, timeoutMs }) {
   try {
     const modelInfo = await getModelInfo(targetModel);
     if (!modelInfo?.provider) {

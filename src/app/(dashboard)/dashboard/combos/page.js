@@ -776,12 +776,17 @@ export default function CombosPage() {
   );
 }
 
+// routerModel may be a legacy string or an ordered list — normalize to an ordered list.
+function normalizeRouterModels(value) {
+  const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  return list.map((m) => String(m || "").trim()).filter(Boolean);
+}
+
 function getRouterModelStatus(routerModel, activeProviders) {
-  const effectiveModel = (typeof routerModel === "string" && routerModel.trim())
-    ? routerModel.trim()
-    : "oc/jev-1.13-free";
-  const slashIdx = effectiveModel.indexOf("/");
-  const prefix = slashIdx !== -1 ? effectiveModel.slice(0, slashIdx) : effectiveModel;
+  const effective = normalizeRouterModels(routerModel);
+  const first = effective[0] || "oc/jev-1.13-free";
+  const slashIdx = first.indexOf("/");
+  const prefix = slashIdx !== -1 ? first.slice(0, slashIdx) : first;
   const providerId = resolveProviderId(prefix);
   const providerDef = AI_PROVIDERS[providerId];
   const isNoAuth = !!providerDef?.noAuth;
@@ -877,8 +882,10 @@ function strategySnapshot(strategy = {}, defaultStrategy = "fallback") {
 
 function RoutingPreview({ strategy, models }) {
   const current = strategy.fallbackStrategy || "fallback";
+  const routerModels = normalizeRouterModels(strategy.routerModel);
+  const routerFallback = routerModels.length > 0 ? routerModels : ["oc/jev-1.13-free"];
   const labels = current === "smart"
-    ? [strategy.routerModel || "oc/jev-1.13-free", ...models]
+    ? [...routerFallback, ...models]
     : current === "fusion"
       ? [...models, strategy.judgeModel || models[0] || "Auto judge"]
       : models;
@@ -918,7 +925,15 @@ function RoutingPreview({ strategy, models }) {
 
 function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAdapter, stickyLimit, usage, usageLoading, usageLoaded, usageError, onRetryUsage, getCaps, activeProviders, onSave, onDirtyChange, onEdit, onDelete, copied, onCopy }) {
   const [models, setModels] = useState(combo.models || []);
-  const [draftStrategy, setDraftStrategy] = useState({ fallbackStrategy: strategy.fallbackStrategy || defaultStrategy || "fallback", ...strategy });
+  const [draftStrategy, setDraftStrategy] = useState(() => {
+    const normalized = { fallbackStrategy: strategy.fallbackStrategy || defaultStrategy || "fallback", ...strategy };
+    if (normalized.routerModel !== undefined) {
+      const list = normalizeRouterModels(normalized.routerModel);
+      if (list.length === 0) delete normalized.routerModel;
+      else normalized.routerModel = list;
+    }
+    return normalized;
+  });
   const [draftCapacity, setDraftCapacity] = useState(capacityAdapter);
   const [draftStickyLimit, setDraftStickyLimit] = useState(stickyLimit);
   const [showModelSelect, setShowModelSelect] = useState(false);
@@ -934,7 +949,22 @@ function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAd
 
   const modelItems = models.map((model, index) => ({ uid: `item-${index}`, model }));
   const currentStrategy = draftStrategy.fallbackStrategy || defaultStrategy || "fallback";
-  const routerStatus = getRouterModelStatus(draftStrategy.routerModel || "", activeProviders);
+  const routerModels = normalizeRouterModels(draftStrategy.routerModel);
+  const routerStatus = getRouterModelStatus(routerModels, activeProviders);
+  const updateRouterModels = (next) => setDraftStrategy((prev) => ({ ...prev, routerModel: next }));
+  const toggleRouterModel = (model) => {
+    const value = model?.value || model?.name || (typeof model === "string" ? model : null);
+    if (!value) return;
+    const list = normalizeRouterModels(draftStrategy.routerModel);
+    updateRouterModels(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+  };
+  const moveRouterModel = (index, delta) => {
+    const list = [...routerModels];
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    updateRouterModels(list);
+  };
   const dirty = JSON.stringify(models) !== JSON.stringify(combo.models)
     || JSON.stringify(strategySnapshot(draftStrategy, defaultStrategy)) !== JSON.stringify(strategySnapshot(strategy, defaultStrategy))
     || JSON.stringify(draftCapacity) !== JSON.stringify(capacityAdapter)
@@ -976,9 +1006,15 @@ function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAd
     setSaving(true);
     setSaveError("");
     try {
+      const strategyToSave = { ...draftStrategy };
+      if (Array.isArray(strategyToSave.routerModel)) {
+        const list = normalizeRouterModels(strategyToSave.routerModel);
+        if (list.length === 0) delete strategyToSave.routerModel;
+        else strategyToSave.routerModel = list;
+      }
       const saved = await onSave({
         models,
-        strategy: draftStrategy,
+        strategy: strategyToSave,
         capacity: draftCapacity,
         stickyLimit: draftStickyLimit,
       });
@@ -992,7 +1028,13 @@ function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAd
 
   const handleReset = () => {
     setModels(combo.models || []);
-    setDraftStrategy({ fallbackStrategy: strategy.fallbackStrategy || defaultStrategy || "fallback", ...strategy });
+    setDraftStrategy(() => {
+      const normalized = { fallbackStrategy: strategy.fallbackStrategy || defaultStrategy || "fallback", ...strategy };
+      delete normalized.routerModel;
+      const resetRouter = normalizeRouterModels(strategy.routerModel);
+      if (resetRouter.length > 0) normalized.routerModel = resetRouter;
+      return normalized;
+    });
     setDraftCapacity(capacityAdapter);
     setDraftStickyLimit(stickyLimit);
     setSaveError("");
@@ -1123,18 +1165,10 @@ function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAd
               <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-2 p-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-text-main">System One router</p>
-                    <p className="mt-0.5 text-xs text-text-muted">Model that chooses best chain member.</p>
+                    <p className="text-sm font-semibold text-text-main">System One routers</p>
+                    <p className="mt-0.5 text-xs text-text-muted">Router picks the best chain member. Failover runs top → bottom until one answers.</p>
                   </div>
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowRouterSelect(true)}
-                      className="inline-flex max-w-full items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[11px] text-text-main hover:border-brand-500/40"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">psychology</span>
-                      <span className="truncate">{draftStrategy.routerModel || "oc/jev-1.13-free"}</span>
-                    </button>
+                  <div className="flex shrink-0 items-center gap-2">
                     <StatusBadge status={routerStatus.ready ? "ready" : "error"} label={routerStatus.label} size="sm" />
                     {!routerStatus.ready && (
                       <Link href={`/dashboard/media-providers/systemone/${routerStatus.providerId}`} className="text-[11px] font-semibold text-brand-500 hover:underline">
@@ -1142,6 +1176,49 @@ function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAd
                       </Link>
                     )}
                   </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  {routerModels.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-text-muted">
+                      No router selected — defaults to <code className="font-mono text-[11px]">oc/jev-1.13-free</code>.
+                    </p>
+                  ) : (
+                    routerModels.map((m, i) => {
+                      const itemStatus = getRouterModelStatus([m], activeProviders);
+                      return (
+                        <div key={m} className="flex items-center gap-2 rounded-lg border border-border bg-surface px-2 py-1.5">
+                          <span className="w-4 text-center text-[10px] font-bold text-text-muted">{i + 1}</span>
+                          <span
+                            className={cn(
+                              "size-2 shrink-0 rounded-full",
+                              itemStatus.ready ? "bg-emerald-500" : "bg-amber-500",
+                            )}
+                            title={itemStatus.label}
+                          />
+                          <span className="material-symbols-outlined shrink-0 text-[16px] text-brand-500">psychology</span>
+                          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-text-main">{m}</span>
+                          <button type="button" onClick={() => moveRouterModel(i, -1)} disabled={i === 0} className="rounded p-1 text-text-muted hover:bg-black/5 hover:text-text-main disabled:opacity-30 dark:hover:bg-white/5" aria-label={`Move ${m} up`}>
+                            <span className="material-symbols-outlined text-[16px]">keyboard_arrow_up</span>
+                          </button>
+                          <button type="button" onClick={() => moveRouterModel(i, 1)} disabled={i === routerModels.length - 1} className="rounded p-1 text-text-muted hover:bg-black/5 hover:text-text-main disabled:opacity-30 dark:hover:bg-white/5" aria-label={`Move ${m} down`}>
+                            <span className="material-symbols-outlined text-[16px]">keyboard_arrow_down</span>
+                          </button>
+                          <button type="button" onClick={() => toggleRouterModel(m)} className="rounded p-1 text-text-muted hover:bg-red-500/10 hover:text-red-500" aria-label={`Remove ${m}`}>
+                            <span className="material-symbols-outlined text-[16px]">close</span>
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowRouterSelect(true)}
+                    className="mt-1 inline-flex w-fit items-center gap-1.5 rounded-lg border border-dashed border-brand-500/40 px-2 py-1.5 text-[11px] font-medium text-brand-500 hover:border-brand-500/70 hover:bg-brand-500/5"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">add</span>
+                    Add router model
+                  </button>
                 </div>
                 <div className="flex flex-col gap-3 border-t border-border-subtle pt-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -1297,15 +1374,13 @@ function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAd
         <ModelSelectModal
           isOpen={showRouterSelect}
           onClose={() => setShowRouterSelect(false)}
-          onSelect={(model) => {
-            setDraftStrategy((prev) => ({ ...prev, routerModel: model?.value || "" }));
-            setShowRouterSelect(false);
-          }}
+          onSelect={toggleRouterModel}
+          onDeselect={toggleRouterModel}
           activeProviders={activeProviders}
-          title="Select System One Router Model"
+          title="System One Router Models (order = failover order)"
           kindFilter="systemone"
-          addedModelValues={draftStrategy.routerModel ? [draftStrategy.routerModel] : []}
-          closeOnSelect
+          addedModelValues={routerModels}
+          closeOnSelect={false}
         />
       )}
       {showPolicyModal && (
