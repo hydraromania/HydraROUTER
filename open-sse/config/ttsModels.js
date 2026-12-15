@@ -117,14 +117,12 @@ export const TTS_MODELS_CONFIG = {
   },
   openrouter: {
     models: [
-      { id: "openai/gpt-4o-mini-tts", name: "GPT-4o Mini TTS", type: "tts" },
-      { id: "openai/tts-1-hd",        name: "TTS-1 HD",        type: "tts" },
-      { id: "openai/tts-1",           name: "TTS-1",           type: "tts" },
+      { id: "openai/gpt-audio",      name: "GPT Audio",      type: "tts" },
+      { id: "openai/gpt-audio-mini", name: "GPT Audio Mini", type: "tts" },
     ],
     voices: {
-      "openai/gpt-4o-mini-tts": VOICES_FULL,
-      "openai/tts-1":           VOICES_STANDARD,
-      "openai/tts-1-hd":        VOICES_STANDARD,
+      "openai/gpt-audio":      VOICES_FULL,
+      "openai/gpt-audio-mini": VOICES_FULL,
     },
     allVoices: VOICES_FULL,
   },

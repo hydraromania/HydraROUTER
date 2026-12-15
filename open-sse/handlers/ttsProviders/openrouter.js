@@ -7,7 +7,7 @@ export default {
   async synthesize(text, model, credentials) {
     if (!credentials?.apiKey) throw new Error("No OpenRouter API key configured");
 
-    // model format: "tts-model/voice" e.g. "openai/gpt-4o-mini-tts/alloy"
+    // model format: "tts-model/voice" e.g. "openai/gpt-audio-mini/alloy"
     let ttsModel = TTS_CFG.defaultModel;
     let voice = "alloy";
     if (model && model.includes("/")) {
@@ -32,9 +32,11 @@ export default {
         ...(TTS_CFG.headers || {}),
       },
       body: JSON.stringify({
+        // OpenRouter rejects wav/mp3 on streaming chat-completions audio output:
+        // pcm16 is the only accepted format (docs: features/multimodal/audio).
         model: ttsModel,
         modalities: ["text", "audio"],
-        audio: { voice, format: "wav" },
+        audio: { voice, format: "pcm16" },
         stream: true,
         messages: [{ role: "user", content: text }],
       }),
@@ -68,6 +70,6 @@ export default {
     }
 
     if (chunks.length === 0) throw new Error("OpenRouter TTS returned no audio data");
-    return { base64: chunks.join(""), format: "wav" };
+    return { base64: chunks.join(""), format: "pcm16" };
   },
 };
