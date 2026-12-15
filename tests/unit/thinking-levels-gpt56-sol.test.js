@@ -3,12 +3,13 @@ import { getThinkingLevels } from "../../open-sse/providers/thinkingLevels.js";
 
 describe("getThinkingLevels", () => {
   it.each([
-    ["gpt-5.6-sol", ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]],
-    ["gpt-5.6-terra", ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]],
-    ["gpt-5.6-luna", ["none", "minimal", "low", "medium", "high", "xhigh", "max"]],
-    ["gpt-5.6-sol-review", ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]],
-    ["gpt-5.6-terra-review", ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]],
-    ["gpt-5.6-luna-review", ["none", "minimal", "low", "medium", "high", "xhigh", "max"]],
+    ["gpt-reserve", ["low", "medium", "high", "xhigh", "max"]],
+    ["gpt-6-luna", ["low", "medium", "high", "xhigh", "max"]],
+    ["gpt-5.6-terra", ["low", "medium", "high", "xhigh", "max", "ultra"]],
+    ["gpt-5.6-luna", ["low", "medium", "high", "xhigh", "max"]],
+    ["gpt-5.6-terra-review", ["low", "medium", "high", "xhigh", "max", "ultra"]],
+    ["gpt-5.6-luna-review", ["low", "medium", "high", "xhigh", "max"]],
+    ["codex-auto-review", ["low", "medium", "high", "xhigh", "max"]],
   ])("returns Codex levels for %s", (model, expected) => {
     expect(getThinkingLevels("codex", model)).toEqual(expected);
   });
@@ -24,8 +25,8 @@ describe("getThinkingLevels", () => {
     expect(levels).toEqual(["low", "medium", "high", "xhigh"]);
   });
 
-  it("does not add max for other Codex models", () => {
-    const levels = getThinkingLevels("codex", "gpt-daybreak-blue-latest");
+  it("does not add max for retired Codex model ids", () => {
+    const levels = getThinkingLevels("codex", "gpt-5.3-codex");
     expect(levels || []).not.toContain("max");
   });
 });

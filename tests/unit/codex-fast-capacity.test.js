@@ -12,7 +12,7 @@ function streamFromText(text) {
 }
 
 describe("Codex fast tier and capacity handling", () => {
-  it("maps Codex fast tier to priority and max reasoning to xhigh", () => {
+  it("maps Codex fast tier to priority and preserves supported max reasoning", () => {
     const executor = new CodexExecutor();
     const body = executor.transformRequest("gpt-reserve", {
       model: "gpt-reserve",
@@ -22,7 +22,7 @@ describe("Codex fast tier and capacity handling", () => {
     }, true, {});
 
     expect(body.service_tier).toBe("priority");
-    expect(body.reasoning.effort).toBe("xhigh");
+    expect(body.reasoning.effort).toBe("max");
   });
 
   it("uses ChatGPT workspace header fallback", () => {
@@ -72,8 +72,9 @@ describe("Codex fast tier and capacity handling", () => {
 
 describe("Codex reasoning normalization", () => {
   it.each([
-    ["gpt-5.6-sol", "max", "max"],
-    ["gpt-5.6-sol", "ultra", "ultra"],
+    ["gpt-reserve", "max", "max"],
+    ["gpt-6-luna", "max", "max"],
+    ["gpt-6-luna", "ultra", "max"],
     ["gpt-5.6-terra", "max", "max"],
     ["gpt-5.6-terra", "ultra", "ultra"],
     ["gpt-5.6-luna", "max", "max"],

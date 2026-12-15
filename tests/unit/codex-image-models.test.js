@@ -8,7 +8,7 @@ const models = ["gpt-6-sol"];
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Codex GPT-6 image models", () => {
-  it.each(models)("exposes %s-image as an image model while retaining its chat entry", (model) => {
+  it.each(models)("exposes %s-image as an image model without reviving its retired chat entry", (model) => {
     const catalog = getModelsByProviderId("codex");
     expect(catalog.filter((entry) => entry.id === `${model}-image`)).toHaveLength(1);
     expect(catalog.find((entry) => entry.id === `${model}-image`)).toMatchObject({
@@ -18,7 +18,9 @@ describe("Codex GPT-6 image models", () => {
     });
     expect(isValidModel("cx", `${model}-image`)).toBe(true);
     expect(getModelType("cx", `${model}-image`)).toBe("image");
-    expect(catalog.find((entry) => entry.id === model)).toBeDefined();
+    // The image adapter still maps this virtual image model to its upstream
+    // host, but the retired chat slug no longer belongs in the live catalog.
+    expect(catalog.find((entry) => entry.id === model)).toBeUndefined();
     expect(getModelType("cx", model)).not.toBe("image");
   });
 

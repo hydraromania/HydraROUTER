@@ -46,10 +46,9 @@ const PATTERN_THINKING = [
   { pattern: "*gemini-3.8*", levels: ["low", "medium", "high"] },
   { pattern: "*claude*4.6*", levels: CLAUDE_NO_XHIGH },
   { pattern: "*claude*4-6*", levels: CLAUDE_NO_XHIGH },
-  { provider: "codex", pattern: "*gpt-6*", levels: CODEX_GPT_5_6_LEVELS },
-  { provider: "codex", pattern: "*gpt-5.6-sol*", levels: [...CODEX_GPT_5_6_LEVELS, "ultra"] },
-  { provider: "codex", pattern: "*gpt-5.6-terra*", levels: [...CODEX_GPT_5_6_LEVELS, "ultra"] },
-  { provider: "codex", pattern: "*gpt-5.6-luna*", levels: CODEX_GPT_5_6_LEVELS },
+  { provider: "codex", pattern: "*gpt-6*", levels: ["low", "medium", "high", "xhigh", "max"] },
+  { provider: "codex", pattern: "*gpt-5.6-terra*", levels: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { provider: "codex", pattern: "*gpt-5.6-luna*", levels: ["low", "medium", "high", "xhigh", "max"] },
   { pattern: "*codex*", levels: ["low", "medium", "high", "xhigh"] }, // codex cannot disable thinking
   // OpenCode Free (oc) MiMo rides the same OpenRouter-backed route as the rest of
   // that lane and takes the full OpenAI effort enum verbatim (probed live: all
@@ -110,14 +109,14 @@ const isOpenAICompatibleNode = (provider) => String(provider || "").startsWith("
 // Returns valid thinking levels for a model, or null when the model has no reasoning.
 export function getThinkingLevels(provider, model) {
   if (provider === "kiro" && resolveKiroEffortPath(model) === null) return null;
-  const caps = getCapabilitiesForModel(provider, model);
-  if (!caps.reasoning) return null;
   const baseId = String(model || "").replace(/\([^()]+\)\s*$/, "");
+  const caps = getCapabilitiesForModel(provider, baseId);
+  if (!caps.reasoning) return null;
   const modelLevels = provider === "codex"
     ? getProviderModels("cx").find((entry) => entry.id === baseId)?.thinkingLevels
     : null;
   const hit = PATTERN_THINKING.find((entry) =>
-    (!entry.provider || entry.provider === provider) && matchPattern(entry.pattern, model)
+    (!entry.provider || entry.provider === provider) && matchPattern(entry.pattern, baseId)
   );
   let levels = modelLevels || hit?.levels
     || (isOpenAICompatibleNode(provider) && OPENAI_MAX_EFFORT_MODEL.test(baseId) ? CODEX_GPT_5_6_LEVELS : null)

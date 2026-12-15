@@ -81,15 +81,17 @@ describe("getCapabilitiesForModel", () => {
     expect(getCapabilitiesForModel("kiro", "gpt-5.6-sol-thinking-agentic")).toMatchObject(kiroGpt56Expected);
   });
 
-  it("reports Codex GPT 6.0 Astra as a vision and thinking capable model", () => {
-    expect(getCapabilitiesForModel("codex", "gpt-6-astra")).toMatchObject({
-      vision: true,
-      reasoning: true,
-      search: true,
-      thinkingFormat: "openai",
-      contextWindow: 272000,
-      maxOutput: 128000,
-    });
+  it("reports live Codex models as vision and thinking capable with 272k windows", () => {
+    for (const model of ["gpt-reserve", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna", "codex-auto-review"]) {
+      expect(getCapabilitiesForModel("codex", model), model).toMatchObject({
+        vision: true,
+        reasoning: true,
+        search: true,
+        thinkingFormat: "openai",
+        contextWindow: 272000,
+        maxOutput: 128000,
+      });
+    }
   });
 
   it("CommandCode v4.1-flash is vision + effort capable", () => {

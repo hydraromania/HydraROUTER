@@ -5,10 +5,12 @@ import { getCapabilitiesForModel } from "../../open-sse/providers/capabilities.j
 import { stripModelContextMarker } from "../../open-sse/utils/modelMarkers.js";
 import { checkFallbackError } from "../../open-sse/services/accountFallback.js";
 
-for (const id of ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]) {
+for (const id of ["gpt-reserve", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna", "codex-auto-review"]) {
+  assert.equal(codex.models.find((model) => model.id === id)?.id, id);
+  assert.equal(getModelUpstreamId("cx", id), id);
+}
+for (const id of ["gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"]) {
   const extended = `${id}[1m]`;
-  assert.equal(codex.models.find((model) => model.id === extended)?.upstreamModelId, id);
-  assert.equal(getModelUpstreamId("cx", extended), id);
   assert.equal(getCapabilitiesForModel("codex", extended).contextWindow, 872000);
   assert.equal(getCapabilitiesForModel("cx", extended).contextWindow, 872000);
   assert.deepEqual(stripModelContextMarker(`cx/${extended}`), { model: `cx/${id}`, contextMarker: "1m" });

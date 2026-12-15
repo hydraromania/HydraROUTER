@@ -15,15 +15,17 @@
 import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 
 // ── #4202 Registry checks ────────────────────────────────────────────────────
 
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const codexSrc = fs.readFileSync(
-  path.resolve("../open-sse/providers/registry/codex.js"),
+  path.join(repoRoot, "open-sse/providers/registry/codex.js"),
   "utf-8"
 );
 
-describe("Codex registry — ghost models removed (#4202)", () => {
+describe("Codex registry — retired models removed", () => {
   it("gpt-5.4 is removed", () => {
     // Match only a standalone entry, not inside gpt-5.4-mini or gpt-5.45 etc.
     expect(codexSrc).not.toMatch(/id:\s*"gpt-5\.4"/);
@@ -52,29 +54,35 @@ describe("Codex registry — ghost models removed (#4202)", () => {
   it("gpt-5.3-image is removed", () => {
     expect(codexSrc).not.toMatch(/id:\s*"gpt-5\.3-image"/);
   });
+
+  it.each(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-5.6-sol", "gpt-daybreak-blue-latest"])(
+    "retired model %s is removed",
+    (id) => {
+      expect(codexSrc).not.toMatch(new RegExp(`id:\\s*"${id.replace(/\./g, "\\.")}"`));
+    },
+  );
 });
 
-describe("Codex registry — new models added (#4202)", () => {
-  it("gpt-daybreak-blue-latest is present", () => {
-    expect(codexSrc).toContain('"gpt-daybreak-blue-latest"');
-  });
+describe("Codex registry — live catalog models present", () => {
+  it.each(["gpt-reserve", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna", "codex-auto-review"])(
+    "%s is present",
+    (id) => {
+      expect(codexSrc).toContain(`id: "${id}"`);
+    },
+  );
 
-  it("gpt-reserve is present", () => {
-    expect(codexSrc).toContain('"gpt-reserve"');
-  });
-});
-
-describe("Codex registry — still-live models kept (#4202 regression guard)", () => {
-  it("gpt-5.6-sol still present", () => {
-    expect(codexSrc).toContain('"gpt-5.6-sol"');
-  });
-
-  it("gpt-5.6-terra still present", () => {
-    expect(codexSrc).toContain('"gpt-5.6-terra"');
-  });
-
-  it("gpt-6-astra still present", () => {
-    expect(codexSrc).toContain('"gpt-6-astra"');
+  it("exposes only the live upstream chat models", async () => {
+    const { getModelsByProviderId } = await import("../../open-sse/config/providerModels.js");
+    const llmIds = getModelsByProviderId("codex")
+      .filter((model) => !model.kind || model.kind === "llm")
+      .map((model) => model.id);
+    expect(llmIds).toEqual([
+      "gpt-reserve",
+      "gpt-6-luna",
+      "gpt-5.6-terra",
+      "gpt-5.6-luna",
+      "codex-auto-review",
+    ]);
   });
 });
 
@@ -105,20 +113,16 @@ describe("inferProviderFromModelName — Codex gpt-* models route to codex (#440
     expect(inferProvider("gpt-5.6-terra")).toBe("codex");
   });
 
-  it("gpt-5.6-sol → codex", () => {
-    expect(inferProvider("gpt-5.6-sol")).toBe("codex");
+  it("gpt-5.6-luna → codex", () => {
+    expect(inferProvider("gpt-5.6-luna")).toBe("codex");
   });
 
   it("gpt-5.5 → codex", () => {
     expect(inferProvider("gpt-5.5")).toBe("codex");
   });
 
-  it("gpt-6-astra → codex", () => {
-    expect(inferProvider("gpt-6-astra")).toBe("codex");
-  });
-
-  it("gpt-daybreak-blue-latest → codex", () => {
-    expect(inferProvider("gpt-daybreak-blue-latest")).toBe("codex");
+  it("gpt-6-luna → codex", () => {
+    expect(inferProvider("gpt-6-luna")).toBe("codex");
   });
 
   it("gpt-reserve → codex", () => {

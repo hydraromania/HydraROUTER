@@ -19,8 +19,8 @@ describe("parseSuffix", () => {
     expect(parseSuffix("gpt-5(high)")).toEqual({ cleanModel: "gpt-5", override: { mode: "level", level: "high" } });
   });
   it("parses ultra suffix", () => {
-    expect(parseSuffix("gpt-5.6-sol(ultra)")).toEqual({
-      cleanModel: "gpt-5.6-sol",
+    expect(parseSuffix("gpt-5.6-terra(ultra)")).toEqual({
+      cleanModel: "gpt-5.6-terra",
       override: { mode: "level", level: "ultra" },
     });
   });
@@ -212,8 +212,8 @@ describe("applyThinking per provider format", () => {
     expect(out.reasoning_effort).toBe("xhigh");
   });
   it.each([
-    ["gpt-5.6-sol", "max", "max"],
-    ["gpt-5.6-sol", "ultra", "ultra"],
+    ["gpt-6-luna", "max", "max"],
+    ["gpt-6-luna", "ultra", "max"],
     ["gpt-5.6-terra", "max", "max"],
     ["gpt-5.6-terra", "ultra", "ultra"],
     ["gpt-5.6-luna", "max", "max"],
@@ -223,7 +223,7 @@ describe("applyThinking per provider format", () => {
     expect(out.reasoning_effort).toBe(expected);
   });
   it("applies a supported Codex Ultra suffix", () => {
-    const out = apply("openai-responses", "gpt-5.6-sol(ultra)", {}, "codex");
+    const out = apply("openai-responses", "gpt-5.6-terra(ultra)", {}, "codex");
     expect(out.reasoning_effort).toBe("ultra");
   });
   it("keeps Codex-only GPT-5.6 levels out of Kiro translation", () => {

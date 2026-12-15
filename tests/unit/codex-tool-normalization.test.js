@@ -11,12 +11,16 @@ function normalizeTools(tools) {
     stream: true,
   };
 
-  executor.transformRequest("gpt-5.6-terra", body, true, {
+  const transformed = executor.transformRequest("gpt-5.6-terra", body, true, {
     connectionId: "test-codex-tools",
     providerSpecificData: {},
   });
 
-  return body.tools;
+  // Live Codex models use Responses Lite, which carries normalized tools in
+  // the additional_tools input prefix instead of the top-level tools field.
+  return transformed.tools
+    ?? transformed.input?.find((item) => item?.type === "additional_tools")?.tools
+    ?? null;
 }
 
 describe("CodexExecutor tool normalization", () => {

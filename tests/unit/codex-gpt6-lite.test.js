@@ -10,8 +10,8 @@ import * as proxyFetchModule from "../../open-sse/utils/proxyFetch.js";
 const credentials = { connectionId: "fixture", accessToken: "fixture-token" };
 afterEach(() => vi.restoreAllMocks());
 
-describe("Codex GPT-6 Sol/Luna transport", () => {
-  it.each(["gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"])("lists %s with Codex capabilities", (model) => {
+describe("Codex live responses-lite transport", () => {
+  it.each(["gpt-reserve", "gpt-6-luna", "gpt-5.6-luna"])("lists %s with Codex capabilities", (model) => {
     const entry = getModelsByProviderId("codex").find((item) => item.id === model);
     expect(entry?.responsesLite).toBe(true);
     expect(entry?.thinkingLevels).toEqual(["low", "medium", "high", "xhigh", "max"]);
@@ -27,35 +27,36 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     expect(getThinkingLevels("codex", `${model}(high)`)).toEqual(entry.thinkingLevels);
   });
 
-  it("lists gpt-6.1-terra as a Lite model with its 500k Codex window", () => {
-    const entry = getModelsByProviderId("codex").find((item) => item.id === "gpt-6.1-terra");
+  it("lists gpt-5.6-terra as a Lite model with its 272k Codex window and ultra effort", () => {
+    const entry = getModelsByProviderId("codex").find((item) => item.id === "gpt-5.6-terra");
     expect(entry?.responsesLite).toBe(true);
-    expect(entry?.thinkingLevels).toEqual(["low", "medium", "high", "xhigh", "max"]);
-    expect(getCapabilitiesForModel("codex", "gpt-6.1-terra")).toMatchObject({
+    expect(entry?.thinkingLevels).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
+    expect(getCapabilitiesForModel("codex", "gpt-5.6-terra")).toMatchObject({
       vision: true,
       reasoning: true,
       search: true,
       thinkingFormat: "openai",
-      contextWindow: 500000,
+      contextWindow: 272000,
       maxOutput: 128000,
     });
-    expect(getPricingForModel("codex", "gpt-6.1-terra")).toMatchObject({ input: 1, cached: 0.05, cache_creation: 1.25, output: 5 });
+    expect(getPricingForModel("codex", "gpt-5.6-terra")).toMatchObject({ input: 2.5, cached: 0.25, cache_creation: 2.5, output: 15 });
+    expect(getThinkingLevels("codex", "gpt-5.6-terra")).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
   });
 
-  it("sends gpt-6.1-terra with the Lite header and shape", () => {
+  it("sends gpt-5.6-terra with the Lite header and shape", () => {
     const executor = new CodexExecutor();
-    const body = executor.transformRequest("gpt-6.1-terra", {
-      model: "gpt-6.1-terra", input: "hello", reasoning: { effort: "ultra" },
+    const body = executor.transformRequest("gpt-5.6-terra", {
+      model: "gpt-5.6-terra", input: "hello", reasoning: { effort: "ultra" },
     }, true, credentials);
-    const headers = executor.buildHeaders(credentials, true, null, "gpt-6.1-terra");
+    const headers = executor.buildHeaders(credentials, true, null, "gpt-5.6-terra");
 
     expect(headers["x-openai-internal-codex-responses-lite"]).toBe("true");
-    expect(body.reasoning).toEqual({ effort: "max", context: "all_turns" });
+    expect(body.reasoning).toEqual({ effort: "ultra", context: "all_turns" });
   });
 
-  it("uses official OpenAI Standard pricing for GPT-6", () => {
-    expect(getPricingForModel("codex", "gpt-6-astra")).toMatchObject({ input: 10, cached: 1, cache_creation: 12.5, output: 50 });
-    expect(getPricingForModel("codex", "gpt-6-sol")).toMatchObject({ input: 2, cached: 0.2, cache_creation: 2.5, output: 10 });
+  it("uses official OpenAI Standard pricing for live Codex models", () => {
+    expect(getPricingForModel("codex", "gpt-5.6-terra")).toMatchObject({ input: 2.5, cached: 0.25, cache_creation: 2.5, output: 15 });
+    expect(getPricingForModel("codex", "gpt-5.6-luna")).toMatchObject({ input: 1, cached: 0.1, cache_creation: 1, output: 6 });
     expect(getPricingForModel("codex", "gpt-6-luna")).toMatchObject({ input: 0.1, cached: 0.01, cache_creation: 0.125, output: 0.5 });
   });
 
@@ -80,7 +81,7 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     expect(body.reasoning).toEqual({ effort: "high", context: "all_turns" });
   });
 
-  it.each(["gpt-6-sol", "gpt-6-luna"])("keeps hosted web_search available on %s", async (model) => {
+  it.each(["gpt-5.6-terra", "gpt-6-luna"])("keeps hosted web_search available on %s", async (model) => {
     const fetchMock = vi.spyOn(proxyFetchModule, "proxyAwareFetch").mockResolvedValue({
       ok: true, status: 200, headers: new Map(),
     });
@@ -105,7 +106,7 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     expect(body.tool_choice).toBe("none");
   });
 
-  it.each(["gpt-6-sol", "gpt-6-luna"])("registers auto-injected hosted search on %s", async (model) => {
+  it.each(["gpt-5.6-terra", "gpt-6-luna"])("registers auto-injected hosted search on %s", async (model) => {
     const fetchMock = vi.spyOn(proxyFetchModule, "proxyAwareFetch").mockResolvedValue({
       ok: true, status: 200, headers: new Map(),
     });
@@ -127,8 +128,8 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     });
     const tool = { type: "function", name: "run", parameters: { type: "object", properties: {} } };
     await new CodexExecutor().execute({
-      model: "gpt-6-sol",
-      body: { model: "gpt-6-sol", input: [
+      model: "gpt-6-luna",
+      body: { model: "gpt-6-luna", input: [
         { type: "additional_tools", role: "developer", tools: [tool, { type: "web_search" }] },
         { type: "message", role: "user", content: [{ type: "input_text", text: "search" }] },
       ], tools: null, tool_choice: "none" },
@@ -146,7 +147,7 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     const fetchMock = vi.spyOn(proxyFetchModule, "proxyAwareFetch").mockResolvedValue({ ok: true, status: 200, headers: new Map() });
     const instruction = { type: "message", role: "developer", content: [{ type: "input_text", text: "Only answer in French" }] };
     await new CodexExecutor().execute({
-      model: "gpt-6-sol", body: { model: "gpt-6-sol", input: [
+      model: "gpt-6-luna", body: { model: "gpt-6-luna", input: [
         { type: "additional_tools", role: "developer", tools: [{ type: "web_search" }] },
         instruction,
         { type: "message", role: "user", content: [{ type: "input_text", text: "search" }] },
@@ -163,7 +164,7 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     const fetchMock = vi.spyOn(proxyFetchModule, "proxyAwareFetch").mockResolvedValue({ ok: true, status: 200, headers: new Map() });
     const tool = { type: "function", name: "run", parameters: { type: "object", properties: {} } };
     await new CodexExecutor().execute({
-      model: "gpt-6-sol", body: { model: "gpt-6-sol", input: [
+      model: "gpt-6-luna", body: { model: "gpt-6-luna", input: [
         { type: "additional_tools", role: "developer", tools: [tool, { type: "web_search" }] },
         { type: "additional_tools", role: "developer", tools: [tool] },
         { type: "message", role: "user", content: [{ type: "input_text", text: "search" }] },
@@ -179,8 +180,8 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
   it("converts an ordinary Responses request to the Lite shape", () => {
     const executor = new CodexExecutor();
     const tool = { type: "function", name: "run", parameters: { type: "object", properties: {} } };
-    const body = executor.transformRequest("gpt-6-sol", {
-      model: "gpt-6-sol", input: "hello", instructions: "Do the task", tools: [tool],
+    const body = executor.transformRequest("gpt-6-luna", {
+      model: "gpt-6-luna", input: "hello", instructions: "Do the task", tools: [tool],
     }, true, credentials);
 
     expect(body.instructions).toBe("");
@@ -189,7 +190,7 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     expect(body.reasoning).toEqual({ effort: "medium", context: "all_turns" });
     expect(body.input[0]).toEqual({ type: "additional_tools", role: "developer", tools: [tool] });
     expect(body.input[1]).toEqual({ type: "message", role: "developer", content: [{ type: "input_text", text: "Do the task" }] });
-    expect(executor.buildHeaders(credentials, true, null, "gpt-6-sol")["x-openai-internal-codex-responses-lite"]).toBe("true");
+    expect(executor.buildHeaders(credentials, true, null, "gpt-6-luna")["x-openai-internal-codex-responses-lite"]).toBe("true");
   });
 
   it("clamps unsupported GPT-6 reasoning values to Codex's lowest supported level", () => {
@@ -201,9 +202,9 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     expect(body.reasoning.context).toBe("all_turns");
   });
 
-  it("maps GPT-6.1 Sol's Codex-only ultra effort to max", () => {
-    const body = new CodexExecutor().transformRequest("gpt-6.1-sol", {
-      model: "gpt-6.1-sol", input: "hello", reasoning: { effort: "ultra" },
+  it("maps GPT-5.6-Luna's unsupported ultra effort to max", () => {
+    const body = new CodexExecutor().transformRequest("gpt-5.6-luna", {
+      model: "gpt-5.6-luna", input: "hello", reasoning: { effort: "ultra" },
     }, true, credentials);
 
     expect(body.reasoning).toEqual({ effort: "max", context: "all_turns" });
@@ -232,15 +233,14 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     expect(body.reasoning.context).toBe("all_turns");
   });
 
-  it("keeps the legacy transport for other models", () => {
+  it("keeps the legacy transport for unlisted models", () => {
     const executor = new CodexExecutor();
-    const body = executor.transformRequest("gpt-5.6-terra", { model: "gpt-5.6-terra", input: "hello" }, true, credentials);
+    const body = executor.transformRequest("gpt-5.3-codex", { model: "gpt-5.3-codex", input: "hello" }, true, credentials);
 
     expect(body.instructions).toBeTruthy();
     expect(body.input[0].type).not.toBe("additional_tools");
     expect(body.reasoning.context).toBeUndefined();
-    expect(executor.buildHeaders(credentials, true, null, "gpt-5.6-terra")["x-openai-internal-codex-responses-lite"]).toBeUndefined();
-    expect(getThinkingLevels("codex", "gpt-6-astra")).toContain("none");
-    expect(executor.buildHeaders(credentials, true, null, "gpt-6-astra")["x-openai-internal-codex-responses-lite"]).toBeUndefined();
+    expect(executor.buildHeaders(credentials, true, null, "gpt-5.3-codex")["x-openai-internal-codex-responses-lite"]).toBeUndefined();
+    expect(getThinkingLevels("codex", "gpt-5.3-codex")).not.toContain("max");
   });
 });

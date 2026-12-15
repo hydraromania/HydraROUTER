@@ -6,15 +6,26 @@ const KNOWN_FREE_OPENCODE_MODELS = ["big-pickle"];
 // Upstream returns "Model is unavailable" for this id (2026-09-02) — re-enable when fixed
 const DEAD_FREE_OPENCODE_MODELS = new Set(["deepseek-v4-flash-free"]);
 
+const isZeroPrice = (value) => value == null || value === "" || Number(value) === 0;
+
+// OpenRouter lists token-free media models (e.g. Lyria) whose real cost is a
+// per-request price, and retired/non-chat entries can linger. Only expose truly
+// zero-cost text-output chat models with a large context window.
+const isFreeOpenRouterChatModel = (model) => {
+  const pricing = model?.pricing;
+  if (!pricing || !isZeroPrice(pricing.prompt) || !isZeroPrice(pricing.completion)) return false;
+  if (!Object.values(pricing).every(isZeroPrice)) return false;
+  const outputs = model?.architecture?.output_modalities;
+  if (!Array.isArray(outputs) || !outputs.length || outputs.some((modality) => modality !== "text")) {
+    return false;
+  }
+  return (model?.context_length || 0) >= 200000;
+};
+
 export const FILTERS = {
   "openrouter-free": (models) =>
     models
-      .filter(
-        (m) =>
-          m.pricing?.prompt === "0" &&
-          m.pricing?.completion === "0" &&
-          m.context_length >= 200000
-      )
+      .filter(isFreeOpenRouterChatModel)
       .map((m) => ({ id: m.id, name: m.name, contextLength: m.context_length }))
       .sort((a, b) => b.contextLength - a.contextLength),
 

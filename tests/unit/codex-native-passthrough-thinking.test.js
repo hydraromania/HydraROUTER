@@ -82,10 +82,10 @@ describe("native Codex passthrough thinking suffixes", () => {
     });
   });
 
-  it("forwards Ultra for Sol", async () => {
-    const body = await runNativeCodexRequest("gpt-5.6-sol(ultra)");
+  it("forwards Ultra for Terra", async () => {
+    const body = await runNativeCodexRequest("gpt-5.6-terra(ultra)");
 
-    expect(body.model).toBe("gpt-5.6-sol");
+    expect(body.model).toBe("gpt-5.6-terra");
     expect(body.reasoning).toEqual({ effort: "ultra" });
   });
 
