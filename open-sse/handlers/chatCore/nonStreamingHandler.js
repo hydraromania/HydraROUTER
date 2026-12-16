@@ -259,6 +259,9 @@ export async function handleNonStreamingResponse({ providerResponse, provider, m
     try {
       responseBody = await providerResponse.json();
     } catch (err) {
+      // An abort mid-body-read is a client stop, not an invalid payload — let it
+      // propagate so the caller returns 499 instead of a misleading 502.
+      if (err?.name === "AbortError") throw err;
       appendLog({ status: `FAILED ${HTTP_STATUS.BAD_GATEWAY}` });
       console.error(`[ChatCore] Failed to parse JSON from ${provider}:`, err.message);
       return createErrorResult(HTTP_STATUS.BAD_GATEWAY, `Invalid JSON response from ${provider}`);

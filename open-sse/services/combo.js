@@ -16,7 +16,7 @@ import {
   clearStickyComboSession,
   orderModelsByChoice,
 } from "./systemoneRouter.js";
-import { recordRoutingEvent } from "@/lib/routingTrace.js";
+import { recordRoutingEvent, updateRoutingTrace } from "@/lib/routingTrace.js";
 
 // Peek a 2xx combo response for real content. Returns null for non-SSE responses (leave
 // them untouched). For SSE, returns { outcome: "content"|"empty", finishReason, response }
@@ -381,6 +381,19 @@ export async function handleComboChat({
   let rotatedModels = models;
   let activeStickyModel = null;
 
+  updateRoutingTrace({ strategy: comboStrategy, effectiveStrategy: comboStrategy });
+
+  const applyPriorityFallback = (reason, metadata = {}) => {
+    rotatedModels = models;
+    updateRoutingTrace({ effectiveStrategy: "fallback" });
+    recordRoutingEvent("combo.smart.fallback", "Smart router bypassed; priority fallback applied", {
+      strategy: "fallback",
+      reason,
+      candidates: models,
+      ...metadata,
+    });
+  };
+
   if (comboStrategy === "smart") {
     const policy = (typeof smartPolicy === "string" ? smartPolicy : "smart").toLowerCase();
     const isPerTurn = policy === "per-turn" || sessionSticky === false;
@@ -437,9 +450,12 @@ export async function handleComboChat({
               setStickyComboModel(comboName, sessionId, newChoice);
               activeStickyModel = newChoice;
             }
+          } else if (!newChoice || !models.includes(newChoice)) {
+            applyPriorityFallback("no decision", { model: newChoice || null });
           } else {
-            // Stay on current model to preserve warm prompt cache
-            if (newChoice && newChoice !== activeStickyModel && models.includes(newChoice) && conf !== null && conf < switchThreshold) {
+            // Valid decision (same model or low confidence for a switch): keep
+            // the current sticky model — smart routing is working as intended.
+            if (newChoice && newChoice !== activeStickyModel && conf !== null && conf < switchThreshold) {
               recordRoutingEvent("combo.smart.low_confidence", "Smart switch confidence below threshold", {
                 model: newChoice,
                 currentModel: activeStickyModel,
@@ -452,12 +468,13 @@ export async function handleComboChat({
             log.info("COMBO", `smart-router [smart-switch] retained prompt cache model "${activeStickyModel}"`);
           }
         } catch (err) {
-          // Fail open to active sticky model
-          rotatedModels = [activeStickyModel, ...models.filter((m) => m !== activeStickyModel)];
-          log.warn("COMBO", `smart-router error, retained model "${activeStickyModel}"`, { error: err?.message || String(err) });
+          applyPriorityFallback("router error", { error: err?.message || String(err), previousSticky: activeStickyModel });
+          log.warn("COMBO", `smart-router error, falling back to priority order`, { error: err?.message || String(err) });
         }
       } else {
-        rotatedModels = [activeStickyModel, ...models.filter((m) => m !== activeStickyModel)];
+        applyPriorityFallback("no router resolver configured", { previousSticky: activeStickyModel });
+        rotatedModels = models;
+        log.info("COMBO", `smart-router no resolver, falling back to priority order`);
       }
     } else if (typeof resolveSmartChoice === "function") {
       // Turn 1 or per-turn: evaluate System One to select initial model
@@ -473,7 +490,7 @@ export async function handleComboChat({
               threshold: switchThreshold,
               reason: "below-threshold",
             });
-            log.info("COMBO", `smart-router confidence (${conf}) below threshold (${switchThreshold}), fallback to order: [${models.join(", ")}]`);
+            applyPriorityFallback(`smart-switch confidence ${conf} below threshold ${switchThreshold}`, { model: smartResult.choice, confidence: conf, threshold: switchThreshold });
           } else {
             rotatedModels = orderModelsByChoice(models, smartResult);
             recordRoutingEvent("combo.smart.selection", "Smart router selected a model", {
@@ -489,11 +506,14 @@ export async function handleComboChat({
             }
           }
         } else {
-          log.info("COMBO", `smart-router no decision, fallback to order: [${models.join(", ")}]`);
+          applyPriorityFallback("no decision", { model: smartResult?.choice || null });
         }
       } catch (err) {
         log.warn("COMBO", `smart-router error, fallback to order: [${models.join(", ")}]`, { error: err?.message || String(err) });
+        applyPriorityFallback("router error", { error: err?.message || String(err) });
       }
+    } else {
+      applyPriorityFallback("no router resolver configured");
     }
   } else {
     // Apply rotation strategy if enabled
@@ -680,6 +700,21 @@ export async function handleComboChat({
         lastError = `empty generation (${reasonLabel})`;
         if (!lastStatus) lastStatus = 502;
         continue;
+      }
+
+      // A 499 means the client is gone or the user pressed Stop in the dashboard.
+      // Do not fail over to the next member — hand the error straight back to
+      // the caller instead of burning another provider on a request nobody wants.
+      if (result.status === 499) {
+        recordRoutingEvent("combo.attempt.failed", "Combo attempt aborted (client stop)", {
+          model: modelStr,
+          index: i,
+          total: rotatedModels.length,
+          status: 499,
+          reason: "client-stop",
+        });
+        log.warn("COMBO", `Model ${modelStr} aborted (499); returning error to client`);
+        return result;
       }
 
       // If the model that failed was the session-sticky model, clear it so next turns re-evaluate

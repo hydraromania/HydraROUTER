@@ -7,7 +7,7 @@ const TRACE_RETENTION_MS = 60 * 60 * 1000;
 const DEFAULT_LIST_LIMIT = 50;
 const MAX_METADATA_DEPTH = 8;
 const MAX_METADATA_STRING_LENGTH = 2048;
-const TRACE_FIELDS = new Set(["clientModel", "comboName", "strategy", "status"]);
+const TRACE_FIELDS = new Set(["clientModel", "comboName", "strategy", "effectiveStrategy", "isCombo", "status"]);
 const TERMINAL_EVENTS = new Map([
   ["request.completed", "completed"],
   ["stream.completed", "completed"],
@@ -155,6 +155,8 @@ function serializeTrace(trace) {
     clientModel: trace.clientModel,
     comboName: trace.comboName,
     strategy: trace.strategy,
+    effectiveStrategy: trace.effectiveStrategy,
+    isCombo: trace.isCombo,
     status: trace.status,
     startedAt: trace.startedAt,
     updatedAt: trace.updatedAt,
@@ -203,7 +205,11 @@ function currentTrace() {
 function applyTraceMetadata(trace, metadata) {
   const sanitized = sanitizeMetadata(metadata);
   for (const [key, value] of Object.entries(sanitized)) {
-    if (TRACE_FIELDS.has(key) && (value === null || typeof value === "string")) trace[key] = value;
+    const valid = value === null || typeof value === "string" || (key === "isCombo" && typeof value === "boolean");
+    if (TRACE_FIELDS.has(key) && valid) trace[key] = value;
+  }
+  if (sanitized.strategy !== undefined && sanitized.effectiveStrategy === undefined && trace.effectiveStrategy === null) {
+    trace.effectiveStrategy = trace.strategy;
   }
 }
 
@@ -218,6 +224,8 @@ export function withRoutingTrace(metadata, callback) {
     clientModel: null,
     comboName: null,
     strategy: null,
+    effectiveStrategy: null,
+    isCombo: null,
     status: "active",
     startedAt: now,
     updatedAt: now,

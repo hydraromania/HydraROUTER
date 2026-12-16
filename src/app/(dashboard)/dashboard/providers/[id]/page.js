@@ -1312,8 +1312,9 @@ function ProviderDetailContent() {
       );
     }
     const disabledSet = new Set(disabledModelIds);
-    const displayModels = allProviderModels.filter((m) => !disabledSet.has(m.id));
-    const disabledDisplayModels = allProviderModels.filter((m) => disabledSet.has(m.id));
+    const customModelIds = new Set(customModelRows.map((m) => m.id));
+    const displayModels = allProviderModels.filter((m) => !disabledSet.has(m.id) && !customModelIds.has(m.id));
+    const disabledDisplayModels = allProviderModels.filter((m) => disabledSet.has(m.id) && !customModelIds.has(m.id));
 
     return (
       <div className="flex flex-wrap gap-3">

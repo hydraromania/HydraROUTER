@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSceneModel } from "../../src/app/(dashboard)/dashboard/command-center/sceneModel.js";
-import { buildProviderHealth, flattenMonitoringSnapshot, formatRequestModel } from "../../src/app/(dashboard)/dashboard/command-center/dashboardUtils.js";
+import { buildProviderHealth, flattenMonitoringSnapshot, formatRequestModel, getComboRoutingPresentation } from "../../src/app/(dashboard)/dashboard/command-center/dashboardUtils.js";
 
 function fixture() {
   const first = {
@@ -49,6 +49,22 @@ describe("dashboard command center model", () => {
   it("does not duplicate an already prefixed provider model", () => {
     expect(formatRequestModel({ provider: "nvidia", providerModel: "nvidia/kimi" })).toBe("nvidia/kimi");
     expect(formatRequestModel({ provider: "nvidia", providerModel: "kimi" })).toBe("nvidia/kimi");
+  });
+
+  it("shows combo name and effective routing strategy in live requests", () => {
+    expect(getComboRoutingPresentation({ comboName: "dev", strategy: "smart", effectiveStrategy: "smart" })).toMatchObject({
+      comboName: "dev",
+      label: "Smart",
+      bypassedSmart: false,
+    });
+    expect(getComboRoutingPresentation({ comboName: "dev", strategy: "smart", effectiveStrategy: "fallback" })).toMatchObject({
+      comboName: "dev",
+      label: "Smart → Priority",
+      bypassedSmart: true,
+    });
+    expect(getComboRoutingPresentation({ comboName: "dev", strategy: "round-robin", effectiveStrategy: "round-robin" }).label).toBe("Round robin");
+    expect(getComboRoutingPresentation({ strategy: "single", effectiveStrategy: "single" })).toBeNull();
+    expect(getComboRoutingPresentation({ comboName: "adapter", strategy: "fallback", isCombo: false })).toBeNull();
   });
 
   it("computes provider success and real latency percentiles", () => {

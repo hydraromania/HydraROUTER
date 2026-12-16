@@ -1,5 +1,5 @@
 // Stream handler with disconnect detection - shared for all providers
-import { STREAM_STALL_TIMEOUT_MS } from "../config/runtimeConfig.js";
+import { STREAM_STALL_TIMEOUT_MS, HTTP_STATUS } from "../config/runtimeConfig.js";
 import { finishMonitoredRequest } from "../../src/lib/requestMonitor.js";
 import { dbg, isDebugEnabled } from "./debugLog.js";
 
@@ -109,8 +109,9 @@ export function createStreamController({ requestId, onDisconnect, onError, log, 
  * for long periods while raw bytes still flow (e.g. Kiro EventStream
  * binary frames buffering, Claude reasoning streams).
  *
- * @param {function} [onAbortTerminal] - Receives a human-readable abort
- * message and returns terminal SSE bytes to emit downstream.
+ * @param {function} [onAbortTerminal] - Receives (message, status) — a human-readable
+ * abort reason and an HTTP-ish status for the synthesized error frame — and returns
+ * terminal SSE bytes to emit downstream.
  */
 export function createDisconnectAwareStream(transformStream, streamController, onAbortTerminal = null) {
   const reader = transformStream.readable.getReader();
@@ -207,6 +208,7 @@ export function createDisconnectAwareStream(transformStream, streamController, o
  */
 export function pipeWithDisconnect(providerResponse, transformStream, streamController, onAbortTerminal = null, stallTimeoutMs = STREAM_STALL_TIMEOUT_MS) {
   let stallTimer = null;
+  let stallFired = false;
   let chunkCount = 0;
   let totalBytes = 0;
   let lastChunkAt = Date.now();
@@ -216,10 +218,25 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
   const clearStall = () => {
     if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
   };
+  // What the client should read in the terminal error frame. A stall keeps the
+  // stall message; an external abort (dashboard Stop, timeout, disconnect) carries
+  // its reason on the signal — surface it so clients see e.g. "Request stopped
+  // by user" instead of a generic "upstream connection lost".
+  const terminalOutcome = () => {
+    if (!stallFired) {
+      const reason = streamController?.signal?.reason;
+      const message = typeof reason === "string" ? reason : reason?.message;
+      if (message) {
+        return { message, status: reason?.stoppedByUser ? HTTP_STATUS.CLIENT_CLOSED : HTTP_STATUS.GATEWAY_TIMEOUT };
+      }
+    }
+    return { message: abortMessage, status: HTTP_STATUS.GATEWAY_TIMEOUT };
+  };
   const armStall = () => {
     clearStall();
     stallTimer = setTimeout(() => {
       stallTimer = null;
+      stallFired = true;
       abortMessage = "stream stall timeout";
       dbg(tag, `STALL TIMEOUT ${stallTimeoutMs}ms | chunks=${chunkCount} | bytes=${totalBytes} | sinceLast=${Date.now() - lastChunkAt}ms`);
       streamController.handleError?.(new Error("stream stall timeout"));
@@ -267,7 +284,7 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
   return createDisconnectAwareStream(
     { readable: transformedBody, writable: { getWriter: () => ({ abort: () => Promise.resolve() }) } },
     wrappedController,
-    onAbortTerminal ? () => onAbortTerminal(abortMessage) : null
+    onAbortTerminal ? () => { const outcome = terminalOutcome(); return onAbortTerminal(outcome.message, outcome.status); } : null
   );
 }
 

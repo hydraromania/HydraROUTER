@@ -183,7 +183,7 @@ async function handleChatRequest(request, clientRawRequest = null, options = {})
     const comboStrategy = comboSpecificStrategy || settings.comboStrategy || "fallback";
     const augmentedModels = await filterAdapterModels(keyAccess, withWebSearchFallback(augmentModelsWithCapacityAdapter(activeComboModels, requiredCapabilities, settings), requiredCapabilities), activeComboModels);
     const adapterAdded = augmentedModels.filter((m) => !activeComboModels.includes(m));
-    updateRoutingTrace({ comboName: modelStr, strategy: comboStrategy });
+    updateRoutingTrace({ comboName: modelStr, strategy: comboStrategy, isCombo: true });
     recordRoutingEvent("combo.selected", "Combo resolved", {
       comboName: modelStr,
       strategy: comboStrategy,
@@ -250,7 +250,7 @@ async function handleChatRequest(request, clientRawRequest = null, options = {})
   if (soloAugmented.length > 1) {
     const adapterAdded = soloAugmented.filter((m) => m !== modelStr);
     const adapterStrategy = getActiveAdapterStrategy(requiredCapabilities, settings);
-    updateRoutingTrace({ comboName: modelStr, strategy: adapterStrategy });
+    updateRoutingTrace({ comboName: modelStr, strategy: adapterStrategy, isCombo: false });
     recordRoutingEvent("combo.selected", "Capacity adapter resolved", {
       comboName: modelStr,
       strategy: adapterStrategy,
@@ -273,7 +273,7 @@ async function handleChatRequest(request, clientRawRequest = null, options = {})
     });
   }
 
-  updateRoutingTrace({ comboName: null, strategy: "single" });
+  updateRoutingTrace({ comboName: null, strategy: "single", isCombo: false });
   recordRoutingEvent("routing.single", "Single model selected", {
     model: modelStr,
     strategy: "single",
@@ -598,6 +598,12 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
 
     // Requirement 3 & 6: Automatic redirection on thinking timeout or manual reroute
     if (result.status === 499) {
+      // Dashboard "Stop" button: the client asked to cancel — do not reroute to
+      // another model or account. Return the error to the client as-is.
+      if (result.stoppedByUser) {
+        log.info("CHAT", "Request stopped by user; returning error to client");
+        return result.response;
+      }
       log.info("CHAT", `Request redirected/aborted. Triggering fallback redirection... (attempt ${redirectionAttempts + 1})`);
 
       let nextModelStr = null;
@@ -642,7 +648,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     // Do not persist a modelLock_* for this path.
     const shouldFallback = provider === "antigravity" && quotaResetMs
       ? true
-      : (await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model, resetsAtMs)).shouldFallback;
+      : (await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model, resetsAtMs, !!routingContext?.comboModels)).shouldFallback;
 
     if (shouldFallback) {
       log.warn("FALLBACK", `⇄ ACC:${credentials.connectionName} UNAVAILABLE (${result.status}) → NEXT ACCOUNT`);

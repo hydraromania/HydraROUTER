@@ -15,6 +15,8 @@ import { resolveZedModels } from "open-sse/shared/zedAuth.js";
 import { resolveClineModels, resolveClinepassModels } from "open-sse/services/clinepassModels.js";
 import { NOUS_MODELS_URL, normalizeNousModels } from "open-sse/services/nous.js";
 import codexProvider from "open-sse/providers/registry/codex.js";
+import { ANTIGRAVITY_OAUTH_CLIENT, ANTIGRAVITY_IDE_BASE_URL, ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION } from "open-sse/providers/shared.js";
+import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
 
 const GEMINI_CLI_MODELS_URL = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
 
@@ -24,6 +26,23 @@ const CODEX_MODELS_URL = `https://chatgpt.com/backend-api/codex/models?client_ve
 const parseOpenAIStyleModels = (data) => {
   if (Array.isArray(data)) return data;
   return data?.data || data?.models || data?.results || [];
+};
+
+// fetchAvailableModels returns { models: { "<id>": { displayName, isInternal, quotaInfo, ... } } }.
+// Drop plan-disabled/internal/tab-completion entries; keep the rest with display names.
+const parseAntigravityModels = (data) => {
+  const models = data?.models;
+  if (!models || typeof models !== "object") return [];
+  return Object.entries(models)
+    .filter(([id, info]) => !info?.isInternal && !/-disabled$/i.test(id) && !/^tab[_-]/i.test(id))
+    .map(([id, info]) => ({
+      id,
+      name: info?.displayName || id,
+      quota: info?.quotaInfo ? {
+        remainingFraction: info.quotaInfo.remainingFraction ?? null,
+        resetTime: info.quotaInfo.resetTime ?? null,
+      } : undefined,
+    }));
 };
 
 const parseGeminiCliModels = (data) => {
@@ -220,14 +239,41 @@ const PROVIDER_MODELS_CONFIG = {
       errorLabel: "Failed to fetch Codex models"
     })
   },
+  // Live Antigravity catalog via the same endpoint the quota probe uses.
+  // (The old deepmind sandbox /v1internal:models URL no longer exists — calls 404.)
   antigravity: {
-    url: "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:models",
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    authHeader: "Authorization",
-    authPrefix: "Bearer ",
-    body: {},
-    parseResponse: (data) => data.models || []
+    customResolver: buildOAuthResolver({
+      refreshFn: (conn) => refreshGoogleToken(conn.refreshToken, ANTIGRAVITY_OAUTH_CLIENT.clientId, ANTIGRAVITY_OAUTH_CLIENT.clientSecret),
+      fetchFn: async (token, conn) => {
+        const projectId = conn.projectId || conn.providerSpecificData?.projectId;
+        // Mirror the executor: route Google calls through the connection's proxy
+        // pool (the accounts are configured with strict SOCKS proxies).
+        const proxy = await resolveConnectionProxyConfig(conn.providerSpecificData || {});
+        const proxyOptions = {
+          connectionProxyEnabled: proxy.connectionProxyEnabled === true,
+          connectionProxyUrl: proxy.connectionProxyUrl || "",
+          connectionNoProxy: proxy.connectionNoProxy || "",
+          vercelRelayUrl: proxy.vercelRelayUrl || "",
+          strictProxy: proxy.strictProxy === true,
+          proxyPoolId: conn.providerSpecificData?.proxyPoolId || "",
+        };
+        const url = `${ANTIGRAVITY_IDE_BASE_URL}/v1internal:fetchAvailableModels`;
+        const res = await proxyAwareFetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`,
+            "User-Agent": ANTIGRAVITY_IDE_USER_AGENT,
+            "X-Client-Name": "antigravity",
+            "X-Client-Version": ANTIGRAVITY_IDE_VERSION,
+          },
+          body: JSON.stringify(projectId ? { project: projectId } : {}),
+        }, proxyOptions);
+        return res;
+      },
+      parseFn: parseAntigravityModels,
+      errorLabel: "Failed to fetch Antigravity models",
+    }),
   },
   github: {
     url: "https://api.githubcopilot.com/models",
@@ -697,7 +743,7 @@ export async function GET(request, { params }) {
       models
     });
   } catch (error) {
-    console.log("Error fetching provider models:", error);
+    console.log("Error fetching provider models:", error?.stack || error);
     return NextResponse.json({ error: "Failed to fetch models" }, { status: 500 });
   }
 }

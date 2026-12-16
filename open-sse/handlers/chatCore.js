@@ -42,9 +42,13 @@ import { startMonitoredRequest, updateMonitoredRequest, finishMonitoredRequest }
 import { attachMonitoredRequest, recordRoutingEvent } from "@/lib/routingTrace.js";
 
 function buildAbortResult(monitoredReq) {
-  const result = createErrorResult(499, "Request aborted");
+  // A manual Stop from the dashboard must surface as an error to the client,
+  // never as a silent retry on another model/account.
+  const stoppedByUser = !!monitoredReq?.stoppedByUser;
+  const result = createErrorResult(499, stoppedByUser ? "Request stopped by user" : "Request aborted");
   if (monitoredReq?.targetModel) result.rerouteTo = monitoredReq.targetModel;
   result.manualReroute = !!monitoredReq?.manualRerouted;
+  result.stoppedByUser = stoppedByUser;
   return result;
 }
 
@@ -166,7 +170,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   // Image generation models require non-streaming (Google v1internal:generateContent)
   const modelType = getModelType(alias, model);
-  const isImageGenModel = modelType === "imageGen" || /image|imagen|image-generation/i.test(model);
+  const isImageGenModel = modelType === "imageGen" || /image|imagen|image-generation|nano-banana/i.test(model);
   if (isImageGenModel && (provider === "antigravity" || provider === "gemini-cli")) {
     stream = false;
   }

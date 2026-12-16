@@ -104,7 +104,7 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
   const isResponsesPassthrough = sourceFormat === FORMATS.OPENAI_RESPONSES && targetFormat === FORMATS.OPENAI_RESPONSES;
   const baseOnAbortTerminal = isResponsesPassthrough
     ? buildAbortedResponsesTerminalBytes
-    : (message) => buildStreamErrorBytes(HTTP_STATUS.GATEWAY_TIMEOUT, message, sourceFormat);
+    : (message, status = HTTP_STATUS.GATEWAY_TIMEOUT) => buildStreamErrorBytes(status, message, sourceFormat);
   // After a loop break the transform already emitted a successful terminal
   // (finish/stop + [DONE]); an extra synthesized error frame after it would
   // only confuse clients, so the abort terminal is suppressed.

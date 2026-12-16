@@ -5,9 +5,26 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Button } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { cn } from "@/shared/utils/cn";
-import { formatClock, formatDuration, formatRequestModel, getRequestTone } from "./dashboardUtils";
+import { formatClock, formatDuration, formatRequestModel, getRequestTone, getComboRoutingPresentation } from "./dashboardUtils";
 
 const PAGE_STEP = 8;
+
+function ComboRoutingBadge({ request }) {
+  const routing = getComboRoutingPresentation(request);
+  if (!routing) return null;
+  return (
+    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5" title={`Combo: ${routing.comboName} · Configured: ${routing.configured || "—"} · Effective: ${routing.effective || "—"}`}>
+      <span className="inline-flex items-center gap-1 rounded bg-brand-500/10 px-1.5 py-0.5 text-[9px] font-medium text-brand-400">
+        <span className="material-symbols-outlined text-[12px]">layers</span>
+        <span className="max-w-[150px] truncate">{routing.comboName}</span>
+      </span>
+      <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-medium ${routing.bypassedSmart ? "bg-amber-500/10 text-amber-400" : "bg-surface-2 text-text-muted"}`}>
+        <span className="material-symbols-outlined text-[12px]">{routing.effective === "smart" ? "psychology" : routing.effective === "round-robin" ? "cycle" : "alt_route"}</span>
+        {routing.label}
+      </span>
+    </div>
+  );
+}
 
 function RequestStatus({ request }) {
   const tone = getRequestTone(request);
@@ -64,7 +81,7 @@ export default function LiveRequestsTable({
       if (status === "error" && request.status !== "error") return false;
       if (status === "completed" && request.status !== "completed") return false;
       if (!normalized) return true;
-      return [request.id, request.keyName, request.clientModel, request.providerModel, request.provider, request.providerKeyName]
+      return [request.id, request.keyName, request.clientModel, request.providerModel, request.provider, request.providerKeyName, request.comboName, request.effectiveStrategy]
         .some((value) => String(value || "").toLowerCase().includes(normalized));
     }).sort((a, b) => {
       const activeDelta = Number(b.status === "active") - Number(a.status === "active");
@@ -150,6 +167,7 @@ export default function LiveRequestsTable({
                               <span className="material-symbols-outlined text-[13px]" style={{ color: tone.color }}>south</span>
                               <span className="truncate font-mono text-[10px] text-text-main" title={formatRequestModel(request)}>{formatRequestModel(request)}</span>
                             </div>
+                            <ComboRoutingBadge request={request} />
                           </div>
                         </td>
                         <td>
@@ -181,6 +199,7 @@ export default function LiveRequestsTable({
                     <div className="min-w-0">
                       <div className="truncate font-mono text-[11px] text-text-main">{request.clientModel}</div>
                       <div className="mt-1 truncate font-mono text-[10px]" style={{ color: tone.color }}>{formatRequestModel(request)}</div>
+                      <ComboRoutingBadge request={request} />
                     </div>
                     <span className="material-symbols-outlined shrink-0 text-[18px]" style={{ color: tone.color }}>{tone.icon}</span>
                   </div>

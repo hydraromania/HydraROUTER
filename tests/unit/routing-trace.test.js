@@ -55,6 +55,24 @@ describe("routingTrace", () => {
     expect(first.events[1].id).toBe(2);
   });
 
+  it("keeps configured and effective routing strategies separate", () => {
+    routingTrace.withRoutingTrace({ clientModel: "combo-model" }, () => {
+      const requestId = "effective-routing-request";
+      routingTrace.attachMonitoredRequest(requestId, {});
+      routingTrace.updateRoutingTrace({ comboName: "dev", strategy: "smart" });
+      expect(routingTrace.getRoutingTraceByRequestId(requestId)).toMatchObject({
+        strategy: "smart",
+        effectiveStrategy: "smart",
+      });
+
+      routingTrace.updateRoutingTrace({ effectiveStrategy: "fallback" });
+      expect(routingTrace.getRoutingTraceByRequestId(requestId)).toMatchObject({
+        strategy: "smart",
+        effectiveStrategy: "fallback",
+      });
+    });
+  });
+
   it("recursively removes credentials and conversation payloads", () => {
     const { traceId } = createTrace("safe-model", "sanitize-request");
 

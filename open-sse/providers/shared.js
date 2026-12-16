@@ -96,14 +96,15 @@ export const ANTIGRAVITY_IDE_VERSION = "2.24.0";
 export const ANTIGRAVITY_IDE_BASE_URL = "https://daily-cloudcode-pa.googleapis.com";
 export const ANTIGRAVITY_IDE_USER_AGENT = `antigravity/hub/${ANTIGRAVITY_IDE_VERSION} darwin/arm64`;
 
-// Antigravity OAuth client credentials (public CLI client — duplicated in usage.js + src/lib/oauth)
+// Antigravity OAuth client credentials (public CLI client — duplicated in usage.js + src/lib/oauth).
+// Secrets are not committed to the repo; deployments provide them via env (ANTIGRAVITY_OAUTH_CLIENT_ID/SECRET).
 export const ANTIGRAVITY_OAUTH_CLIENT = {
-  clientId: "PLACEHOLDER_ID_1",
-  clientSecret: "PLACEHOLDER_SECRET_1"
+  clientId: process.env.ANTIGRAVITY_OAUTH_CLIENT_ID || "PLACEHOLDER_ID_1",
+  clientSecret: process.env.ANTIGRAVITY_OAUTH_CLIENT_SECRET || "PLACEHOLDER_SECRET_1"
 };
 
 // Gemini (Google) OAuth client credentials (public CLI client — shared by gemini, gemini-cli, src/lib/oauth)
 export const GOOGLE_OAUTH_CLIENT = {
-  clientId: "PLACEHOLDER_ID_2",
-  clientSecret: "PLACEHOLDER_SECRET_1"
+  clientId: process.env.GOOGLE_OAUTH_CLIENT_ID || "PLACEHOLDER_ID_2",
+  clientSecret: process.env.GOOGLE_OAUTH_CLIENT_SECRET || "PLACEHOLDER_SECRET_1"
 };

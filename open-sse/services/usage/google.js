@@ -169,6 +169,22 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
     if (!isFreeTier && data.models) {
       // Filter only recommended/important models (must match PROVIDER_MODELS ag ids)
       const importantModels = [
+        // Gemini 4 family (Dec 2026)
+        'gemini-4-neon',
+        'gemini-4-neon-low',
+        'gemini-4-neon-medium',
+        'gemini-4-neon-high',
+        'gemini-4-neon-xhigh',
+        'gemini-4-hydrogen',
+        'gemini-4-hydrogen-low',
+        'gemini-4-hydrogen-medium',
+        'gemini-4-hydrogen-high',
+        'gemini-4-hydrogen-xhigh',
+        'gemini-4-carbon',
+        'gemini-4-carbon-low',
+        'gemini-4-carbon-medium',
+        'gemini-4-carbon-high',
+        'gemini-pro-orchestrator',
         'gemini-4-argon-high',
         'gemini-4-argon-medium',
         'gemini-4-argon-low',
@@ -196,6 +212,7 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
         'claude-opus-4-6-thinking',
         'gpt-oss-120b-medium',
         // Image generation models
+        'gemini-nano-banana-3',
         'gemini-3.1-flash-image',
       ];
 

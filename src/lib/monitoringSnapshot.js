@@ -11,7 +11,7 @@
 //      in which the requests entered the monitor.
 import { getActiveRequests } from "./requestMonitor.js";
 import { getApiKeys } from "./db/repos/apiKeysRepo.js";
-import { getTraceIdForRequest } from "./routingTrace.js";
+import { getRoutingTraceByRequestId } from "./routingTrace.js";
 
 const KEY_CACHE_TTL_MS = 5000;
 const LOCAL_GROUP_ID = "local";
@@ -44,13 +44,18 @@ async function getKeyMetaMap() {
 }
 
 function serializeRequest(req) {
+  const trace = getRoutingTraceByRequestId(req.id);
   return {
     id: req.id,
-    traceId: getTraceIdForRequest(req.id),
+    traceId: trace?.id || null,
     clientModel: req.clientModel,
     provider: req.provider,
     providerModel: req.providerModel,
     providerKeyName: req.providerKeyName || null,
+    comboName: trace?.comboName || null,
+    strategy: trace?.strategy || null,
+    effectiveStrategy: trace?.effectiveStrategy || trace?.strategy || null,
+    isCombo: trace?.isCombo === true,
     status: req.status,
     hasResponded: req.hasResponded,
     hasStreamStarted: req.hasStreamStarted,

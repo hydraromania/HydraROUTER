@@ -15,6 +15,14 @@ describe("System One provider registry", () => {
     expect(getProviderByAlias("oc")?.id).toBe("opencode");
   });
 
+  it("marks NVIDIA as an API-key provider and drops retired embedding models", () => {
+    const entry = REGISTRY.find((provider) => provider.id === "nvidia");
+    expect(entry.category).toBe("apikey");
+    expect(entry.hasFree).toBeUndefined();
+    expect(entry.models.some((model) => model.id.includes("nemotron-3_5-embed"))).toBe(false);
+    expect(entry.models.find((model) => model.id === "thinkingmachines/inkling-2-small")).toMatchObject({ rpm: 20, rpd: 200 });
+  });
+
   it("configures NVIDIA Perplexity Decider on the native System One endpoint", async () => {
     const entry = REGISTRY.find((provider) => provider.id === "nvidia");
     expect(entry?.models.find((model) => model.id === "perplexity-ai/pplx-decider-v1.3")?.kind).toBe("systemone");

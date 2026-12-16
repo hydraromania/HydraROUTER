@@ -58,6 +58,31 @@ export function getRequestStage(request) {
   return "routing";
 }
 
+const ROUTING_LABELS = {
+  fallback: "Priority",
+  "fill-first": "Priority",
+  smart: "Smart",
+  "round-robin": "Round robin",
+  fusion: "Fusion",
+  single: "Single",
+};
+
+export function getComboRoutingPresentation(request) {
+  if (!request?.comboName || request.isCombo === false) return null;
+  const configured = request.strategy || request.effectiveStrategy || null;
+  const effective = request.effectiveStrategy || configured;
+  const configuredLabel = ROUTING_LABELS[configured] || configured || "Routing";
+  const effectiveLabel = ROUTING_LABELS[effective] || effective || "Routing";
+  const bypassedSmart = configured === "smart" && effective !== "smart";
+  return {
+    comboName: request.comboName,
+    configured,
+    effective,
+    label: bypassedSmart ? `${configuredLabel} → ${effectiveLabel}` : effectiveLabel,
+    bypassedSmart,
+  };
+}
+
 export function getRequestTone(request) {
   return REQUEST_TONES[getRequestStage(request)] || REQUEST_TONES.waiting;
 }

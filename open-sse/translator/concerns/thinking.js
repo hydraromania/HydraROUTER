@@ -23,12 +23,14 @@ export function effortToBudget(effort) {
   return LEVEL_TO_BUDGET[String(effort).toLowerCase()];
 }
 
-// OpenAI reasoning_effort → Gemini thinkingLevel (gemini-3 enum: minimal|low|medium|high).
+// OpenAI reasoning_effort → Gemini thinkingLevel.
+// Gemini 3 enum: minimal|low|medium|high. Gemini 4 Neon/Hydrogen add "xhigh"; models
+// without it clamp back down in thinkingUnified (nearest supported level).
 // Gemini 3 cannot fully disable thinking; "none"/"off" map to "minimal".
 export function effortToThinkingLevel(effort) {
   const e = String(effort).toLowerCase().trim();
   if (e === "none" || e === "off") return "minimal";
-  if (e === "xhigh" || e === "max") return "high";
+  if (e === "max") return "xhigh";
   return e;
 }
 

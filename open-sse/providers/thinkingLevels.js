@@ -41,7 +41,10 @@ const CLAUDE_NO_XHIGH = ["none", "low", "medium", "high", "max"];
 
 // Model-name pattern overrides (glob, first match wins) — more precise than format default.
 const PATTERN_THINKING = [
-  // Gemini 4 (Argon) and Gemini 3.8 reject "minimal" with 400 — LOW is the floor; cannot disable thinking.
+  // Gemini 4 Neon/Hydrogen add a 4th "Extra" level (xhigh). Listed before the generic gemini-4 rule.
+  { pattern: "*gemini-4-neon*", levels: ["low", "medium", "high", "xhigh"] },
+  { pattern: "*gemini-4-hydrogen*", levels: ["low", "medium", "high", "xhigh"] },
+  // Gemini 4 (Argon/Carbon) and Gemini 3.8 reject "minimal" with 400 — LOW is the floor; cannot disable thinking.
   { pattern: "*gemini-4*", levels: ["low", "medium", "high"] },
   { pattern: "*gemini-3.8*", levels: ["low", "medium", "high"] },
   { pattern: "*claude*4.6*", levels: CLAUDE_NO_XHIGH },

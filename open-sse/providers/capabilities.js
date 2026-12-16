@@ -86,6 +86,16 @@ export function capabilitiesFromServiceKind(kind) {
  * otherwise mis-match. Only declare deltas vs DEFAULT.
  */
 export const MODEL_CAPABILITIES = {
+  // Gemini 4 Neon: 512K context (vs 1M for the other Gemini 4 siblings). Antigravity ids,
+  // any tier suffix — exact per-id entries beat the *gemini-4* pattern.
+  "gemini-4-neon":       { vision: true, audioInput: true, videoInput: true, reasoning: true, search: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 524288, maxOutput: 65536 },
+  "gemini-4-neon-low":   { vision: true, audioInput: true, videoInput: true, reasoning: true, search: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 524288, maxOutput: 65536 },
+  "gemini-4-neon-medium":{ vision: true, audioInput: true, videoInput: true, reasoning: true, search: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 524288, maxOutput: 65536 },
+  "gemini-4-neon-high":  { vision: true, audioInput: true, videoInput: true, reasoning: true, search: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 524288, maxOutput: 65536 },
+  "gemini-4-neon-xhigh": { vision: true, audioInput: true, videoInput: true, reasoning: true, search: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 524288, maxOutput: 65536 },
+  // Nano Banana 3 / Nano Banana image generators (Antigravity): text-to-image, no chat.
+  "gemini-nano-banana-3": { vision: true, imageOutput: true, contextWindow: 1048576, maxOutput: 8192 },
+  "gemini-3.1-flash-image": { vision: true, imageOutput: true, contextWindow: 1048576, maxOutput: 8192 },
   "sensenova-6.8-flash-lite": {
     vision: true,
     reasoning: true,

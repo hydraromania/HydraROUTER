@@ -60,6 +60,7 @@ const IMAGE_MODEL_PATTERNS = [
   /image/i,
   /imagen/i,
   /image-generation/i,
+  /nano-banana/i,
 ];
 
 // Detect if a model is an image generation model
@@ -204,15 +205,18 @@ export class AntigravityExecutor extends BaseExecutor {
       });
 
       this._lastSessionId = sessionId;
+      // Nano Banana 3 rejects maxOutputTokens (400: "max_output_tokens is not
+      // supported for this model") — omit it there; other image models keep it.
+      const generationConfig = {
+        temperature: 1.0,
+        topP: 0.95,
+        topK: 40,
+        imageConfig,
+      };
+      if (!/nano-banana/i.test(cleanModel)) generationConfig.maxOutputTokens = 8192;
       const request = {
         contents,
-        generationConfig: {
-          temperature: 1.0,
-          topP: 0.95,
-          topK: 40,
-          maxOutputTokens: 8192,
-          imageConfig,
-        },
+        generationConfig,
         sessionId,
         // No tools, no systemInstruction, no safetySettings for image gen
       };

@@ -91,6 +91,18 @@ export function getAntigravityModelQuota(quotas, model) {
   if (cleanModel === "claude-opus-5-5" && quotas["claude-opus-5-5-high"]) {
     candidates.push(quotas["claude-opus-5-5-high"]);
   }
+  if (cleanModel === "gemini-4-neon" && quotas["gemini-4-neon-high"]) {
+    candidates.push(quotas["gemini-4-neon-high"]);
+  }
+  if (cleanModel === "gemini-4-hydrogen" && quotas["gemini-4-hydrogen-medium"]) {
+    candidates.push(quotas["gemini-4-hydrogen-medium"]);
+  }
+  if (cleanModel === "gemini-4-carbon" && quotas["gemini-4-carbon-medium"]) {
+    candidates.push(quotas["gemini-4-carbon-medium"]);
+  }
+  if (cleanModel === "gemini-4-argon" && quotas["gemini-4-argon-medium"]) {
+    candidates.push(quotas["gemini-4-argon-medium"]);
+  }
   if (cleanModel === "gemini-3.8-flash" && quotas["gemini-3.8-flash-medium"]) {
     candidates.push(quotas["gemini-3.8-flash-medium"]);
   }

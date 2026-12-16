@@ -23,8 +23,8 @@ export default {
   transport: {
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/models",
     format: "gemini",
-    clientId: "PLACEHOLDER_ID_2",
-    clientSecret: "PLACEHOLDER_SECRET_1",
+    clientId: GOOGLE_OAUTH_CLIENT.clientId,
+    clientSecret: GOOGLE_OAUTH_CLIENT.clientSecret,
     auth: {
       apiKey: {
         header: "x-goog-api-key",
@@ -39,6 +39,7 @@ export default {
   models: [
     { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", rpm: 5, tpm: 250000, rpd: 20 },
     { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", rpm: 5, tpm: 250000, rpd: 20, noResponseTimeoutMs: 120000, thinkingTimeoutMs: 120000 },
+    { id: "gemini-3.7-flash", name: "Gemini 3.7 Flash", rpm: 5, tpm: 250000, rpd: 20, noResponseTimeoutMs: 120000, thinkingTimeoutMs: 120000 },
     { id: "gemini-3.6-flash", name: "Gemini 3.6 Flash", rpm: 5, tpm: 250000, rpd: 20 },
     { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", rpm: 15, tpm: 250000, rpd: 500 },
     { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", rpm: 15, tpm: 250000, rpd: 500 },

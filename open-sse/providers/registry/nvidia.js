@@ -1,7 +1,6 @@
 export default {
   id: "nvidia",
   priority: 20,
-  hasFree: true,
   alias: "nvidia",
   display: {
     name: "NVIDIA NIM",
@@ -10,11 +9,11 @@ export default {
     textIcon: "NV",
     website: "https://developer.nvidia.com/nim",
     notice: {
-      text: "Free access for NVIDIA Developer Program members (prototyping & testing).",
+      text: "API key required. NVIDIA currently provides no free endpoints for these models.",
       apiKeyUrl: "https://build.nvidia.com/settings/api-keys",
     },
   },
-  category: "freeTier",
+  category: "apikey",
   rateLimits: { rpdResetHour: 0 },
   authType: "apikey",
   authModes: ["apikey"],

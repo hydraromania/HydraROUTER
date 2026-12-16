@@ -20,6 +20,26 @@ const FAILURE_WINDOW_MS = 3 * 60 * 1000; // 3 minutes
 const THINKING_TIMEOUT_MS = Number(process.env.NINEROUTER_THINKING_TIMEOUT_MS) > 0 ? Number(process.env.NINEROUTER_THINKING_TIMEOUT_MS) : 60 * 1000;
 const NO_RESPONSE_TIMEOUT_MS = Number(process.env.NINEROUTER_NO_RESPONSE_TIMEOUT_MS) > 0 ? Number(process.env.NINEROUTER_NO_RESPONSE_TIMEOUT_MS) : 120 * 1000;
 
+// Reason attached to the client-facing "Stop" button in the dashboard. Shared by the
+// dashboard monitor entry, the abort reason (seen by fetch/stream consumers) and the
+// error returned to the API client.
+export const STOP_BY_USER_REASON = "Request stopped by user";
+
+// fetch rejects with the signal's abort reason verbatim. Aborting with a plain
+// string makes every downstream `error.name === "AbortError"` check fail, which
+// turns a deliberate stop into a generic provider error (502 + account cooldown
+// + fallback to another model). Always reject with an AbortError-named Error.
+function toAbortError(reason, markers) {
+  const base = reason && typeof reason === "object" && reason.name === "AbortError" ? reason : null;
+  const message = typeof reason === "string" && reason
+    ? reason
+    : (reason?.message || String(reason || "Request aborted"));
+  const err = base || new Error(message);
+  if (!base) err.name = "AbortError";
+  if (markers) Object.assign(err, markers);
+  return err;
+}
+
 // Slow upstreams (e.g. NVIDIA free-tier queue: first token after 120-300s) must not be
 // killed by the generic watchdog. Registry entries may declare per-model
 // noResponseTimeoutMs / thinkingTimeoutMs; otherwise the global defaults apply.
@@ -142,12 +162,12 @@ export function startMonitoredRequest({ requestId, apiKey, clientApiKey, keyName
   return request;
 }
 
-function abortMonitoredRequest(req, reason) {
+function abortMonitoredRequest(req, reason, markers) {
   const controller = req.abortController;
   if (!controller) return false;
   try {
     if (typeof controller.abort === "function") {
-      controller.abort(reason);
+      controller.abort(toAbortError(reason, markers));
       return true;
     }
   } catch {}
@@ -384,8 +404,11 @@ export function stopMonitoredRequest(requestId) {
   if (!req || req.status !== "active") return false;
 
   log.info("MONITOR", `Request stopped by user: ${requestId}`);
-  abortMonitoredRequest(req, "Oprit de utilizator");
-  finishMonitoredRequest(requestId, "error", "Oprit de utilizator");
+  req.stoppedByUser = true;
+  abortMonitoredRequest(req, STOP_BY_USER_REASON, { stoppedByUser: true });
+  // A manual stop is not a model failure: record no failure and don't block the
+  // model/key — the user cancelled, the model did nothing wrong.
+  finishMonitoredRequest(requestId, "error", STOP_BY_USER_REASON, { recordFailure: false });
   return true;
 }
 

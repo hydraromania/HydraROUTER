@@ -14,6 +14,7 @@ import {
   parseSystemOneRouteAnswer,
   resetStickyComboStore,
 } from "../../open-sse/services/systemoneRouter.js";
+import { withRoutingTrace, listRoutingTraces } from "../../src/lib/routingTrace.js";
 
 const log = { info: () => {}, warn: () => {}, debug: () => {}, error: () => {} };
 
@@ -215,6 +216,36 @@ describe("System One Smart Combo Router", () => {
 
       const resolveSmartChoice = vi.fn(async () => null); // e.g. timeout / error
 
+      let res;
+      let trace;
+      await withRoutingTrace({ clientModel: "dev-combo" }, async () => {
+        res = await handleComboChat({
+          body: { messages: [{ role: "user", content: "Hello" }] },
+          models: ["cx/gpt-5-mini", "ds/deepseek-v4"],
+          handleSingleModel,
+          log,
+          comboName: "dev-combo",
+          comboStrategy: "smart",
+          sessionId: "session-failopen",
+          resolveSmartChoice,
+        });
+        trace = listRoutingTraces(1)[0];
+      });
+
+      expect(res.ok).toBe(true);
+      expect(calls[0]).toBe("cx/gpt-5-mini"); // Default first model
+      expect(trace).toMatchObject({ strategy: "smart", effectiveStrategy: "fallback" });
+      expect(trace.events.some((event) => event.type === "combo.smart.fallback")).toBe(true);
+    });
+
+    it("uses priority order when smart routing fails for a sticky session", async () => {
+      const calls = [];
+      const handleSingleModel = vi.fn(async (_body, model) => {
+        calls.push(model);
+        return okResponse(`Answer from ${model}`);
+      });
+      setStickyComboModel("dev-combo", "session-sticky-fail", "ds/deepseek-v4");
+
       const res = await handleComboChat({
         body: { messages: [{ role: "user", content: "Hello" }] },
         models: ["cx/gpt-5-mini", "ds/deepseek-v4"],
@@ -222,12 +253,13 @@ describe("System One Smart Combo Router", () => {
         log,
         comboName: "dev-combo",
         comboStrategy: "smart",
-        sessionId: "session-failopen",
-        resolveSmartChoice,
+        sessionId: "session-sticky-fail",
+        smartPolicy: "smart-switch",
+        resolveSmartChoice: vi.fn(async () => null),
       });
 
       expect(res.ok).toBe(true);
-      expect(calls[0]).toBe("cx/gpt-5-mini"); // Default first model
+      expect(calls[0]).toBe("cx/gpt-5-mini");
     });
 
     it("falls back to the next candidate and clears sticky lock if the chosen model fails", async () => {

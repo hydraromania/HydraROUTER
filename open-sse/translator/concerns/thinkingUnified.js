@@ -195,7 +195,10 @@ const GEMINI_LEVEL_OUTPUT_FLOOR = {
   low: 8192,
   medium: 16384,
   high: 65535,
+  xhigh: 65535,
 };
+
+const GEMINI_LEVEL_ORDER = ["minimal", "low", "medium", "high", "xhigh"];
 
 function geminiBudgetOutputFloor(budget) {
   if (budget === -1) return 32768;
@@ -314,9 +317,14 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "")
     }
     case "gemini-level": {
       let level = none ? "minimal" : toGeminiThinkingLevel(eff);
-      // Models without a "minimal" tier (Gemini 4) reject it with 400 — clamp to the lowest supported level.
-      const lowest = supportedLevels?.find((l) => l !== "none");
-      if (supportedLevels?.length && lowest && !supportedLevels.includes(level)) level = lowest;
+      // Models without a "minimal"/"xhigh" tier reject it with 400 — clamp to the nearest
+      // supported level at or below the request (else the lowest supported one).
+      const supported = supportedLevels?.filter((l) => l !== "none") || [];
+      if (supported.length && !supported.includes(level)) {
+        const want = GEMINI_LEVEL_ORDER.indexOf(level);
+        const sorted = [...supported].sort((a, b) => GEMINI_LEVEL_ORDER.indexOf(a) - GEMINI_LEVEL_ORDER.indexOf(b));
+        level = sorted.filter((l) => GEMINI_LEVEL_ORDER.indexOf(l) <= (want === -1 ? 0 : want)).pop() || sorted[0];
+      }
       setGeminiThinking(body, { thinkingLevel: level, includeThoughts: level !== "minimal" });
       ensureGeminiOutputFloor(body, geminiLevelOutputFloor(level), caps);
       break;
