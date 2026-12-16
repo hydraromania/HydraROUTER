@@ -1,12 +1,12 @@
 import { normalizeNousFreeModels } from "open-sse/services/nous.js";
 
-// Free OpenCode models that don't use the "-free" id suffix
-const KNOWN_FREE_OPENCODE_MODELS = ["big-pickle"];
-
-// Upstream returns "Model is unavailable" for this id (2026-09-02) — re-enable when fixed
-const DEAD_FREE_OPENCODE_MODELS = new Set(["deepseek-v4-flash-free"]);
-
 const isZeroPrice = (value) => value == null || value === "" || Number(value) === 0;
+
+// The live catalogue marks paid "-free" ids too; price is authoritative.
+const isFreeOpenCodeModel = (model) => {
+  const text = model?.cost?.text;
+  return !!text && isZeroPrice(text.input?.price) && isZeroPrice(text.output?.price);
+};
 
 // OpenRouter lists token-free media models (e.g. Lyria) whose real cost is a
 // per-request price, and retired/non-chat entries can linger. Only expose truly
@@ -30,9 +30,9 @@ export const FILTERS = {
       .sort((a, b) => b.contextLength - a.contextLength),
 
   "opencode-free": (models) =>
-    models
-      .filter((m) => (m.id?.endsWith("-free") || KNOWN_FREE_OPENCODE_MODELS.includes(m.id)) && !DEAD_FREE_OPENCODE_MODELS.has(m.id))
-      .map((m) => ({ id: m.id, name: m.id })),
+    (Array.isArray(models) ? models : [])
+      .filter(isFreeOpenCodeModel)
+      .map((m) => ({ id: m.id, name: m.name || m.id, contextLength: m.limit?.context })),
 
   // Go subscription catalogue — every /models id is selectable; the endpoint lane
   // per model is resolved by the family regex (see open-sse/providers/models/helpers.js)

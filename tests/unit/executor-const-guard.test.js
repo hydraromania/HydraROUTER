@@ -53,12 +53,11 @@ describe("antigravity retry (429=3, 503=3)", () => {
 describe("OpenCode Free endpoint routing", () => {
   const MUSE = "muse-spark-1.2-contributor-free";
 
-  it("declares the Responses format only on the Muse Spark model", () => {
+  it("declares the Responses format on the current Responses free models", () => {
     expect(opencode.transport.format).toBeUndefined();
-    const muse = opencode.models.find((m) => m.id === MUSE);
-    expect(muse?.targetFormat).toBe("openai-responses");
-    const muse13 = opencode.models.find((m) => m.id === "muse-spark-1.3-contributor-free");
-    expect(muse13?.targetFormat).toBe("openai-responses");
+    expect(opencode.models.find((m) => m.id === "muse-ember-1.1-free")?.targetFormat).toBe("openai-responses");
+    expect(opencode.models.find((m) => m.id === "subq-savant-1.4-free")?.targetFormat).toBe("openai-responses");
+    expect(opencode.models.find((m) => m.id === MUSE)).toBeUndefined();
   });
 
   it("routes Muse Spark to /responses and every other model to /chat/completions", () => {

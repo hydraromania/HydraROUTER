@@ -9,8 +9,8 @@ import Badge from "./Badge";
 const NONE_PROXY_POOL_VALUE = "__none__";
 const STRATEGIES = [
   { value: "none", label: "None (single pool)" },
-  { value: "round-robin", label: "Round-robin" },
-  { value: "random", label: "Random" },
+  { value: "round-robin", label: "All active proxies — Round-robin" },
+  { value: "random", label: "All active proxies — Random" },
 ];
 
 export default function NoAuthProxyCard({ providerId }) {
@@ -27,7 +27,7 @@ export default function NoAuthProxyCard({ providerId }) {
       fetch("/api/settings", { cache: "no-store" }).then((r) => r.ok ? r.json() : {}),
     ]).then(([poolData, settingsData]) => {
       if (cancelled) return;
-      setProxyPools(poolData.proxyPools || []);
+      setProxyPools((poolData.proxyPools || []).filter((pool) => String(pool.proxyUrl || "").trim()));
       const override = (settingsData.providerStrategies || {})[providerId] || {};
       setProxyPoolId(override.proxyPoolId || NONE_PROXY_POOL_VALUE);
       setRotateStrategy(override.rotateStrategy || "none");
@@ -49,15 +49,17 @@ export default function NoAuthProxyCard({ providerId }) {
       const updated = { ...current };
       if (Object.keys(override).length === 0) delete updated[providerId];
       else updated[providerId] = override;
-      await fetch("/api/settings", {
+      const patchRes = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ providerStrategies: updated }),
       });
+      if (!patchRes.ok) throw new Error("Failed to save proxy rotation settings");
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 1500);
     } catch (e) {
       console.log("Save proxy config error:", e);
+      alert("Failed to save proxy rotation settings");
     } finally {
       setSaving(false);
     }

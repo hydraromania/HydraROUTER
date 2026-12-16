@@ -299,8 +299,16 @@ export const PROVIDER_CAPABILITIES = {
   // tokens (issue #5097). Cap the published context window at 330000 so clients
   // (VS Code Copilot etc.) compact correctly instead of hard-failing mid-session.
   "opencode": {
+    "big-pickle": { reasoning: true, thinkingFormat: "openai", contextWindow: 200000, maxOutput: 32000 },
     "mimo-v2.6-flash-free": { vision: true, audioInput: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 1048576, maxOutput: 131072 },
     "deepseek-v4.1-flash-free": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 330000, maxOutput: 128000 },
+    "iceman-free": { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+    "nemotron-3.5-super-vl-free": { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+    "nemotron-3.5-lightning-free": { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 262144 },
+    "hy4-flash-free": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 1048576, maxOutput: 65536 },
+    "subq-savant-1.4-free": { vision: true, pdf: true, reasoning: true, thinkingFormat: "openai", contextWindow: 4194304, maxOutput: 4194304 },
+    "muse-ember-1.1-free": { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 270000 },
+    "flint-v1.1-free": { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 262144 },
   },
   "commandcode": {
     // The generic commandcode fallback (1M/384k for every unlisted model) happened

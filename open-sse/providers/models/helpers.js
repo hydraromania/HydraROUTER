@@ -53,10 +53,10 @@ export function isOpencodeFreeTierModel(modelId) {
 // /responses (gpt/grok/muse-spark), /messages (minimax/qwen), /chat/completions (rest).
 // Curated registry entries always win; this is the unknown-id fallback only.
 const OPENCODE_FAMILIES = [
-  { match: /^(grok|gpt|muse[-_]?spark)/i, supportedFormats: [FORMATS.OPENAI_RESPONSES], targetFormat: FORMATS.OPENAI_RESPONSES },
-  { match: /^deepseek-v4-(pro|flash)/, supportedFormats: [FORMATS.OPENAI, FORMATS.CLAUDE, FORMATS.OPENAI_RESPONSES] },
+  { match: /^(grok|gpt|muse[-_]?(spark|ember)|subq)/i, supportedFormats: [FORMATS.OPENAI_RESPONSES], targetFormat: FORMATS.OPENAI_RESPONSES },
+  { match: /^deepseek-v4[.-]?(pro|flash)/i, supportedFormats: [FORMATS.OPENAI, FORMATS.CLAUDE, FORMATS.OPENAI_RESPONSES] },
   { match: /^(minimax|qwen)/, supportedFormats: [FORMATS.OPENAI, FORMATS.CLAUDE] },
-  { match: /^claude-/i, supportedFormats: [FORMATS.CLAUDE] },
+  { match: /^(claude-|union-alpha$)/i, supportedFormats: [FORMATS.CLAUDE], targetFormat: FORMATS.CLAUDE },
 ];
 
 export function opencodeFamilyFormats(modelId) {

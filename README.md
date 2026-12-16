@@ -71,8 +71,10 @@ Result: Never stop coding, minimal cost + 20-40% token savings via RTK
 
 ---
 
-## ✨ What's New in v1.3
+## ✨ What's New in v1.3 (latest: v1.3.4)
 
+- **OpenCode Free (v1.3.4)**: Fully operational with live free models (zero-cost filtering, TLS fingerprint support, System One routing, and multi-proxy pool rotation).
+- **Frequently Updated Providers**: **AI Studio**, **Antigravity**, and **NVIDIA** catalogs and executors are frequently updated to stay synced with live upstream models.
 - **Dashboard Command Center**: Real-time traffic pulse, routing digital twin, request inspector, and provider health monitoring.
 - **Smart Rate-Limit Pacing & Auto-Repair**: Automatic recovery and pacing for rate-limited provider connections.
 - **Fusion Combo UI**: Advanced combo fallback strategies with visual configuration.
@@ -412,7 +414,8 @@ HydraROUTER works seamlessly with all major AI coding tools:
 > **Note:** iFlow, Qwen Code and Gemini CLI free tiers were discontinued in 2026. Use Kiro / OpenCode Free / Vertex instead.
 >
 > **Kiro AI** moved to a paid model in Sep 2025 — the free tier is now capped at **50 credits/month** (plus 500 trial credits for new accounts in the first 30 days). Paid tiers: Pro $20/mo (1,000 credits), Pro+ $40/mo (2,000), Pro Max $100/mo (5,000), Power $200/mo (10,000).
-> **OpenCode Free** model list fluctuates over time (some models free only for limited promos) — subject to change without notice.
+> **OpenCode Free** is fully functional with live zero-cost models (auto-filtered by live pricing, TLS-impersonated, and supporting multi-proxy pool rotation). The free model list can change upstream over time.
+> **AI Studio, Antigravity & NVIDIA** are updated frequently to match live upstream model catalogs and endpoints.
 > **Vertex AI**: the $300 free credit for new GCP accounts is still valid, but since Mar 2026 the **Gemini API endpoint no longer consumes these credits** — call the **Vertex AI Studio** endpoint instead.
 
 ### 🔑 API Key Providers (40+)

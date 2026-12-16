@@ -60,6 +60,9 @@ const PATTERN_THINKING = [
   // own API, and its [none..xhigh] set would make max unreachable here (the
   // deepseek wire branch clamps max→high when the declared set lacks it).
   { provider: "opencode", pattern: "*mimo*v2.6*", levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
+  { provider: "opencode", pattern: "hy4-flash-free", levels: ["none", "high"] },
+  { provider: "opencode", pattern: "subq-savant-1.4-free", levels: ["low", "high", "max"] },
+  { provider: "opencode", pattern: "muse-ember-1.1-free", levels: ["minimal", "low", "medium", "high", "xhigh", "max"] },
   { pattern: "*mimo*v2.6*", levels: ["none", "low", "medium", "high", "xhigh"] },
   // mimo-v2.5-pro on opencode-go rejects reasoning_effort "max" (probed live); v2.5 accepts it.
   { pattern: "*mimo*v2.5-pro*", levels: ["none", "low", "medium", "high", "xhigh"] },

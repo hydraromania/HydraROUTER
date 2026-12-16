@@ -38,6 +38,7 @@ const OPENCODE_CIPHER_LIST = [
 const DEFAULT_TIMEOUT_MS = 120000;
 
 let sessionPromise = null;
+const proxyTransports = new Map();
 
 export class OpencodeTlsUnavailableError extends Error {
   constructor(message) {
@@ -64,11 +65,35 @@ async function loadSession() {
   return sessionPromise;
 }
 
+async function loadProxyTransport(proxyUrl) {
+  if (!proxyTransports.has(proxyUrl)) {
+    const pending = (async () => {
+      const wreq = await loadRuntimeDep("wreq-js");
+      if (typeof wreq.createTransport !== "function") {
+        throw new Error("wreq-js runtime is missing createTransport");
+      }
+      return wreq.createTransport({
+        proxy: proxyUrl,
+        emulation: { tlsOptions: { cipherList: OPENCODE_CIPHER_LIST } },
+      });
+    })().catch((error) => {
+      proxyTransports.delete(proxyUrl);
+      throw error;
+    });
+    proxyTransports.set(proxyUrl, pending);
+  }
+  return proxyTransports.get(proxyUrl);
+}
+
 /** Drop the cached session so the next call builds a fresh one. */
 export function resetOpencodeTlsSession() {
   const pending = sessionPromise;
   sessionPromise = null;
   pending?.then((session) => session.close?.()).catch(() => {});
+  for (const [proxyUrl, transportPromise] of proxyTransports) {
+    proxyTransports.delete(proxyUrl);
+    transportPromise?.then((transport) => transport.close?.()).catch(() => {});
+  }
 }
 
 /**
@@ -94,6 +119,7 @@ export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEF
     redirect: "follow",
     timeout: timeoutMs,
   };
+  if (init.proxyUrl) options.transport = await loadProxyTransport(init.proxyUrl);
   if (init.body !== undefined) options.body = init.body;
   if (signal) options.signal = signal;
 

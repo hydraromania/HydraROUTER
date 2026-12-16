@@ -11,6 +11,9 @@ export const FREE_MODEL_NAMESPACES = Object.freeze([
 // Provider id -> model ids known to be zero-cost. Keep provider ids (not UI
 // aliases) here so callers can resolve an alias once and then use this table.
 export const FREE_MODEL_CATALOG = Object.freeze({
+  "opencode": Object.freeze([
+    "big-pickle",
+  ]),
   "opencode-zen": Object.freeze([
     "big-pickle",
   ]),
