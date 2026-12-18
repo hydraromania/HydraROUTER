@@ -345,6 +345,45 @@ export function isZeroContentResponse(data) {
   return false;
 }
 
+// Ponytail: char-based token estimate (~4 chars/token). Upgrade to a real
+// tokenizer (tiktoken per upstream model) when one is vendored.
+const CHARS_PER_TOKEN = 4;
+
+function estTokens(text) {
+  if (!text) return 0;
+  return Math.ceil(String(text).length / CHARS_PER_TOKEN);
+}
+
+function stripSuffix(model) {
+  return String(model || "").replace(/\([^()]+\)\s*$/, "").trim();
+}
+
+/**
+ * Repair a request that exceeded a model's context window by trimming older
+ * non-system turns, keeping the system prompt and the last message. Returns a
+ * new body (or the same body when nothing fits / nothing to trim).
+ */
+function compactBodyToWindow(body, contextWindow) {
+  if (!body || !Array.isArray(body.messages) || body.messages.length <= 1 || !contextWindow) return body;
+  const reserve = Math.min(body.max_tokens || body.max_completion_tokens || body.max_output_tokens || 1024, Math.floor(contextWindow / 4));
+  const budget = contextWindow - reserve;
+  if (budget <= 0) return body;
+
+  const est = (m) => estTokens(m.content) + estTokens(JSON.stringify(m.tool_calls || []));
+  let messages = body.messages.slice();
+  let total = messages.reduce((sum, m) => sum + est(m), 0);
+  if (total <= budget) return body;
+
+  // Drop oldest non-system, non-last turn until under budget.
+  while (messages.length > 1 && total > budget) {
+    const dropIdx = messages.findIndex((m, i) => i !== messages.length - 1 && m.role !== "system");
+    if (dropIdx === -1) break;
+    total -= est(messages[dropIdx]);
+    messages.splice(dropIdx, 1);
+  }
+  return { ...body, messages };
+}
+
 /**
  * Handle combo chat with fallback
  * @param {Object} options
@@ -555,6 +594,7 @@ export async function handleComboChat({
 
   for (let i = 0; i < rotatedModels.length; i++) {
     const modelStr = rotatedModels[i];
+    let compactedRetry = false;
     recordRoutingEvent("combo.attempt.started", "Combo attempt started", {
       model: modelStr,
       index: i,
@@ -744,7 +784,8 @@ export async function handleComboChat({
       }
 
       // Check if should fallback to next model
-      const { provider } = parseModel(modelStr);
+      const parsedModel = parseModel(modelStr);
+      const provider = parsedModel.provider;
       const { shouldFallback, cooldownMs, requestScoped } = checkFallbackError(result.status, errorText, 0, provider);
       recordRoutingEvent("combo.attempt.failed", "Combo attempt failed", {
         model: modelStr,
@@ -760,13 +801,38 @@ export async function handleComboChat({
       }
 
       // A request-scoped 4xx (validation failure, unsupported parameter, context
-      // overflow) says this member cannot serve THIS request — not that the
-      // credential is unhealthy. Members run on different providers with
-      // different validation, so the next member may well serve it. Advance
-      // without a cooldown, and without waiting: there is nothing to recover.
-      // checkFallbackError() reports no account fallback here on purpose (a
-      // request-scoped fault must not evict a healthy account from rotation).
+      // overflow) says this member cannot serve THIS request at its current size.
+      // Repair once on the same model: compact the prompt to that model's max
+      // supported window, then retry. Only fall through to the next member if the
+      // compacted request still fails.
       if (requestScoped) {
+        const caps = getCapabilitiesForModel(provider, stripSuffix(parsedModel.model));
+        const window = caps?.contextWindow;
+        if (window && !compactedRetry) {
+          const repaired = compactBodyToWindow(body, window);
+          if (repaired !== body) {
+            recordRoutingEvent("combo.repair.compact", "Compacted prompt to model context window; retrying same model", {
+              model: modelStr,
+              index: i,
+              total: rotatedModels.length,
+              status: result.status,
+              contextWindow: window,
+            });
+            log.warn("COMBO", `Model ${modelStr} rejected request (${result.status}); compacting to ${window} tokens and retrying same model`);
+            compactedRetry = true;
+            const retried = await handleSingleModel(repaired, modelStr);
+            if (retried.ok || retried.status < 500) {
+              recordRoutingEvent("combo.repair.compact.ok", "Compacted retry succeeded on same model", {
+                model: modelStr,
+                status: retried.status,
+              });
+              return retried;
+            }
+            // Compacted retry still failed — fall through to next member below.
+            lastError = `compacted retry failed on ${modelStr}: ${retried.statusText || retried.status}`;
+            if (!lastStatus) lastStatus = retried.status;
+          }
+        }
         recordRoutingEvent("combo.fallback", "Combo fallback selected", {
           model: rotatedModels[i + 1] || null,
           previousModel: modelStr,

@@ -60,8 +60,14 @@ export default {
     { id: "gemini-3.1-flash-tts-preview", name: "Gemini 3.1 Flash TTS", kind: "tts", rpm: 3, tpm: 10000, rpd: 10 },
     { id: "gemini-2.5-flash-preview-tts", name: "Gemini 2.5 Flash TTS", kind: "tts" },
     { id: "gemini-2.5-pro-preview-tts", name: "Gemini 2.5 Pro TTS", kind: "tts" },
+    { id: "gemini-decision-2", name: "Gemini Decision 2", kind: "systemone", contextLength: 262144 },
   ],
-  serviceKinds: ["llm","embedding","image","imageToText","webSearch","tts","stt"],
+  serviceKinds: ["llm","embedding","image","imageToText","webSearch","tts","stt","systemone"],
+  systemoneConfig: {
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/decisions",
+    authType: "apikey",
+    authHeader: "x-goog-api-key",
+  },
   ttsConfig: {
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/models",
     authType: "apikey",

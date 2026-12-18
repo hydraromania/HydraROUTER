@@ -73,15 +73,29 @@ export async function handleSystemoneCore({
 
   // noAuth free lanes carry accessToken "public" from the credential stub.
   const token = credentials?.apiKey || credentials?.accessToken;
+  const authHeader = cfg.authHeader || "Authorization";
+  const authPrefix = cfg.authHeader ? "" : "Bearer ";
+
   const headers = {
     "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(token ? { [authHeader]: `${authPrefix}${token}` } : {}),
     ...(cfg.headers || {}),
     // Zen lanes expect the official client session header; other providers don't need it.
     ...(OPENCODE_PROVIDERS.has(provider) ? { "x-opencode-session": generateSessionId() } : {}),
   };
   // Cloudflare validates the body model as a short selector (e.g. "clef-flash"), not the full id.
-  const requestBody = { ...body, model: getModelUpstreamId(provider, model) || model };
+  // Gemini Decisions API expects 'input' instead of 'state'
+  let requestBody;
+  if (provider === "gemini") {
+    const { state, ...rest } = body;
+    requestBody = {
+      ...rest,
+      ...(state !== undefined ? { input: state } : {}),
+      model: getModelUpstreamId(provider, model) || model,
+    };
+  } else {
+    requestBody = { ...body, model: getModelUpstreamId(provider, model) || model };
+  }
 
   log?.debug?.("SYSTEMONE", `${provider.toUpperCase()} | ${model}`);
 
@@ -133,7 +147,10 @@ export async function handleSystemoneCore({
   return {
     success: true,
     usage: usage
-      ? { prompt_tokens: usage.input_tokens || 0, completion_tokens: usage.output_tokens || 0 }
+      ? {
+          prompt_tokens: usage.input_tokens || usage.total_input_tokens || 0,
+          completion_tokens: usage.output_tokens || usage.total_output_tokens || 0,
+        }
       : null,
     response: new Response(JSON.stringify(responseBody), {
       headers: {

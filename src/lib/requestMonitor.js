@@ -19,6 +19,11 @@ if (!monitor.rerouteHints) monitor.rerouteHints = new Map();
 const FAILURE_WINDOW_MS = 3 * 60 * 1000; // 3 minutes
 const THINKING_TIMEOUT_MS = Number(process.env.NINEROUTER_THINKING_TIMEOUT_MS) > 0 ? Number(process.env.NINEROUTER_THINKING_TIMEOUT_MS) : 60 * 1000;
 const NO_RESPONSE_TIMEOUT_MS = Number(process.env.NINEROUTER_NO_RESPONSE_TIMEOUT_MS) > 0 ? Number(process.env.NINEROUTER_NO_RESPONSE_TIMEOUT_MS) : 120 * 1000;
+// Hard ceiling for any single streamed request: a stalled stream that keeps
+// trickling bytes never trips the stall watchdog, and a repetition the loop
+// breaker misses still burns the router. Cap at MAX_STREAM_DURATION_MS
+// (default 10 min) so no request can block the router indefinitely. Env: STREAM_MAX_DURATION_MS.
+const MAX_STREAM_DURATION_MS = Number(process.env.STREAM_MAX_DURATION_MS) > 0 ? Number(process.env.STREAM_MAX_DURATION_MS) : 10 * 60 * 1000;
 
 // Reason attached to the client-facing "Stop" button in the dashboard. Shared by the
 // dashboard monitor entry, the abort reason (seen by fetch/stream consumers) and the
@@ -125,14 +130,25 @@ export function startMonitoredRequest({ requestId, apiKey, clientApiKey, keyName
       return;
     }
 
-    // The model is streaming real output again — the thinking/response watchdog
-    // is no longer responsible; the transport stall watchdog takes over.
-    if (req.hasStreamStarted && !req.isThinking) {
+    const elapsed = Date.now() - req.startTime;
+
+    // Hard ceiling: no request may stream forever. A stalled stream that keeps
+    // trickling bytes never trips the stall watchdog, and a repetition the loop
+    // breaker misses is still capped here so the router is never blocked.
+    if (elapsed > MAX_STREAM_DURATION_MS) {
+      failMonitoredRequest(req, `Max stream duration exceeded (>${Math.round(MAX_STREAM_DURATION_MS / 1000 / 60)} min)`);
       clearInterval(timer);
       return;
     }
 
-    const elapsed = Date.now() - req.startTime;
+    // The model is streaming real output again — the thinking/response watchdog
+    // is no longer responsible; the transport stall watchdog takes over. Keep the
+    // timer alive though, so the MAX_STREAM_DURATION_MS ceiling above keeps
+    // firing for the whole stream (do NOT clearInterval here).
+    if (req.hasStreamStarted && !req.isThinking) {
+      return;
+    }
+
     const noResponseMs = req.noResponseTimeoutMs || NO_RESPONSE_TIMEOUT_MS;
     const thinkingMs = req.thinkingTimeoutMs || THINKING_TIMEOUT_MS;
 

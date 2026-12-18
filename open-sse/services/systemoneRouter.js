@@ -88,7 +88,7 @@ export function buildChoiceCriteria(models) {
   if (!Array.isArray(models)) return criteria;
   for (const m of models) {
     if (typeof m === "string" && m.trim().length > 0) {
-      criteria[m.trim()] = null;
+      criteria[m.trim()] = "";
     }
   }
   return criteria;

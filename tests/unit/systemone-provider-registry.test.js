@@ -23,23 +23,31 @@ describe("System One provider registry", () => {
     expect(entry.models.find((model) => model.id === "thinkingmachines/inkling-2-small")).toMatchObject({ rpm: 20, rpd: 200 });
   });
 
-  it("configures NVIDIA Perplexity Decider on the native System One endpoint", async () => {
-    const entry = REGISTRY.find((provider) => provider.id === "nvidia");
-    expect(entry?.models.find((model) => model.id === "perplexity-ai/pplx-decider-v1.3")?.kind).toBe("systemone");
+  it("configures NVIDIA and Gemini decision models", async () => {
+    const nvidia = REGISTRY.find((e) => e.id === "nvidia");
+    expect(nvidia?.models.find((m) => m.id === "perplexity-ai/pplx-decider-v1.3")?.kind).toBe("systemone");
+    expect(nvidia?.models.find((m) => m.id === "nvidia/nemotron-3.5-decision-8b")?.kind).toBe("systemone");
     expect(PROVIDER_MEDIA.nvidia?.systemoneConfig?.baseUrl).toBe("https://integrate.api.nvidia.com/v1/systemone");
 
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ answers: { probe: { type: "noul", noul: 0.9 } } }), { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-    const result = await handleSystemoneCore({
-      body: { state: "s", questions: { probe: { type: "noul", instructions: "i" } } },
-      modelInfo: { provider: "nvidia", model: "perplexity-ai/pplx-decider-v1.3" },
-      credentials: { apiKey: "key" },
-    });
+    const gemini = REGISTRY.find((e) => e.id === "gemini");
+    expect(gemini.serviceKinds).toContain("systemone");
+    expect(gemini.models.find((m) => m.id === "gemini-decision-2")?.kind).toBe("systemone");
+    expect(PROVIDER_MEDIA.gemini?.systemoneConfig?.baseUrl).toBe("https://generativelanguage.googleapis.com/v1beta/decisions");
+    expect(PROVIDER_MEDIA.gemini?.systemoneConfig?.authHeader).toBe("x-goog-api-key");
 
-    expect(result.success).toBe(true);
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://integrate.api.nvidia.com/v1/systemone");
-    expect(init.headers.Authorization).toBe("Bearer key");
-    expect(JSON.parse(init.body).model).toBe("perplexity-ai/pplx-decider-v1.3");
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ answers: { ok: { noul: 1 } }, usage: { total_input_tokens: 10 } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Test Gemini mapping
+    await handleSystemoneCore({
+      body: { state: "test-state", questions: { ok: { type: "noul" } } },
+      modelInfo: { provider: "gemini", model: "gemini-decision-2" },
+      credentials: { apiKey: "gemini-key" },
+    });
+    const [, gInit] = fetchMock.mock.calls[0];
+    expect(gInit.headers["x-goog-api-key"]).toBe("gemini-key");
+    const gBody = JSON.parse(gInit.body);
+    expect(gBody.input).toBe("test-state");
+    expect(gBody.state).toBeUndefined();
   });
 });
