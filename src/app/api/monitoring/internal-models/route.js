@@ -10,12 +10,17 @@ export async function GET() {
     const connections = await getProviderConnections();
     const disabledModels = await getDisabledModels();
 
-    // Active providers with at least one active connection
+    // Active providers with at least one active connection or noAuth
     const activeProviderIds = new Set(
       connections
         .filter((c) => c.isActive !== false)
         .map((c) => c.provider)
     );
+    for (const [id, provider] of Object.entries(AI_PROVIDERS)) {
+      if (provider?.noAuth) {
+        activeProviderIds.add(id);
+      }
+    }
 
     const providers = {};
 

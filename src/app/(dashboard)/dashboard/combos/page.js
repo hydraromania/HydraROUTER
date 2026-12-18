@@ -117,12 +117,14 @@ export default function CombosPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedComboId, setSelectedComboId] = useState(null);
   const [activeTab, setActiveTab] = useState("models");
+  const [usagePeriod, setUsagePeriod] = useState("all");
   const [usageStats, setUsageStats] = useState(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [editorDirty, setEditorDirty] = useState(false);
   const requestSequence = useRef(0);
+  const usageRequestSequence = useRef(0);
   const initialLoadStarted = useRef(false);
   const { copied, copy } = useCopyToClipboard();
   const notifySuccess = useNotificationStore((state) => state.success);
@@ -268,19 +270,21 @@ export default function CombosPage() {
     }
   }, []);
 
-  const fetchUsage = useCallback(async () => {
+  const fetchUsage = useCallback(async (period = usagePeriod) => {
+    const sequence = ++usageRequestSequence.current;
     setUsageLoading(true);
     setUsageError("");
     try {
-      const response = await fetch("/api/usage/stats?period=all", { cache: "no-store" });
+      const response = await fetch(`/api/usage/stats?period=${period}`, { cache: "no-store" });
       const data = await readJson(response, "Failed to load usage statistics");
+      if (sequence !== usageRequestSequence.current) return;
       setUsageStats(data);
     } catch (error) {
-      setUsageError(error.message || "Failed to load usage statistics");
+      if (sequence === usageRequestSequence.current) setUsageError(error.message || "Failed to load usage statistics");
     } finally {
-      setUsageLoading(false);
+      if (sequence === usageRequestSequence.current) setUsageLoading(false);
     }
-  }, []);
+  }, [usagePeriod]);
 
   useEffect(() => {
     if (initialLoadStarted.current) return;
@@ -291,6 +295,12 @@ export default function CombosPage() {
   const handleEditorTabChange = (nextTab) => {
     setActiveTab(nextTab);
     if (nextTab === "usage" && !usageStats && !usageLoading) fetchUsage();
+  };
+
+  const handleUsagePeriodChange = (period) => {
+    if (period === usagePeriod) return;
+    setUsagePeriod(period);
+    fetchUsage(period);
   };
 
   const handleCreate = async (data) => {
@@ -707,6 +717,8 @@ export default function CombosPage() {
               key={`${selectedCombo.id}-${selectedCombo.updatedAt}-${JSON.stringify(comboStrategies[selectedCombo.name] || {})}-${JSON.stringify(capacityAdapter)}-${comboStickyLimit}-${comboDefaultStrategy}`}
               combo={selectedCombo}
               tab={activeTab}
+              usagePeriod={usagePeriod}
+              onUsagePeriodChange={handleUsagePeriodChange}
               setTab={handleEditorTabChange}
               strategy={comboStrategies[selectedCombo.name] || {}}
               defaultStrategy={comboDefaultStrategy}
@@ -875,6 +887,13 @@ const EDITOR_TABS = [
   { value: "usage", label: "Usage", icon: "analytics" },
 ];
 
+const USAGE_PERIODS = [
+  { value: "today", label: "1day" },
+  { value: "7d", label: "7day" },
+  { value: "30d", label: "1 luna" },
+  { value: "all", label: "toate" },
+];
+
 function strategySnapshot(strategy = {}, defaultStrategy = "fallback") {
   const { fallbackStrategy = defaultStrategy, ...rest } = strategy;
   return { fallbackStrategy, ...rest };
@@ -923,7 +942,7 @@ function RoutingPreview({ strategy, models }) {
   );
 }
 
-function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAdapter, stickyLimit, usage, usageLoading, usageLoaded, usageError, onRetryUsage, getCaps, activeProviders, onSave, onDirtyChange, onEdit, onDelete, copied, onCopy }) {
+function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAdapter, stickyLimit, usage, usageLoading, usageLoaded, usageError, onRetryUsage, usagePeriod, onUsagePeriodChange, getCaps, activeProviders, onSave, onDirtyChange, onEdit, onDelete, copied, onCopy }) {
   const [models, setModels] = useState(combo.models || []);
   const [draftStrategy, setDraftStrategy] = useState(() => {
     const normalized = { fallbackStrategy: strategy.fallbackStrategy || defaultStrategy || "fallback", ...strategy };
@@ -949,6 +968,7 @@ function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAd
 
   const modelItems = models.map((model, index) => ({ uid: `item-${index}`, model }));
   const currentStrategy = draftStrategy.fallbackStrategy || defaultStrategy || "fallback";
+  const usagePeriodLabel = USAGE_PERIODS.find((item) => item.value === usagePeriod)?.label || "";
   const routerModels = normalizeRouterModels(draftStrategy.routerModel);
   const routerStatus = getRouterModelStatus(routerModels, activeProviders);
   const updateRouterModels = (next) => setDraftStrategy((prev) => ({ ...prev, routerModel: next }));
@@ -1288,10 +1308,16 @@ function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAd
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-semibold text-text-main">Usage</h3>
-                <p className="mt-0.5 text-xs text-text-muted">All-time activity recorded for {combo.name}.</p>
+                <p className="mt-0.5 text-xs text-text-muted">Activity recorded for {combo.name}.</p>
               </div>
               {usageLoaded && <Button size="sm" variant="ghost" icon="refresh" onClick={onRetryUsage} loading={usageLoading}>Refresh</Button>}
             </div>
+            <PageTabs
+              value={usagePeriod}
+              onChange={onUsagePeriodChange}
+              ariaLabel="Usage period"
+              tabs={USAGE_PERIODS.map((item) => ({ id: item.value, label: item.label }))}
+            />
             {usageError ? (
               <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/5 p-4">
                 <p className="text-sm text-red-600 dark:text-red-400">{usageError}</p>
@@ -1304,9 +1330,9 @@ function ComboEditor({ combo, tab, setTab, strategy, defaultStrategy, capacityAd
             ) : (
               <>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  <StatTileCard label="Requests" value={usage.requests.toLocaleString()} hint="All-time requests" icon="monitoring" color="primary" />
+                  <StatTileCard label="Requests" value={usage.requests.toLocaleString()} hint={usagePeriodLabel} icon="monitoring" color="primary" />
                   <StatTileCard label="Total tokens" value={(usage.promptTokens + usage.completionTokens).toLocaleString()} hint={`${usage.promptTokens.toLocaleString()} input`} icon="token" color="info" />
-                  <StatTileCard label="Cost" value={`$${usage.cost.toFixed(4)}`} hint="All-time cost" icon="payments" color="success" />
+                  <StatTileCard label="Cost" value={`$${usage.cost.toFixed(4)}`} hint={usagePeriodLabel} icon="payments" color="success" />
                   <StatTileCard label="Last usage" value={usage.lastUsed ? formatLastUsage(usage.lastUsed) : "Never"} hint="Most recent request" icon="schedule" color="warning" />
                 </div>
                 <StatProgressCard

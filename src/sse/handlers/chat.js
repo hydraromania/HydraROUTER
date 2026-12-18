@@ -203,7 +203,17 @@ async function handleChatRequest(request, clientRawRequest = null, options = {})
           let cleanRawReq = clientRawRequest;
           if (isPanel && clientRawRequest) {
             const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
-            cleanRawReq = { ...clientRawRequest, body: cleanBody };
+            cleanRawReq = {
+              ...clientRawRequest,
+              body: cleanBody,
+              headers: { ...clientRawRequest.headers, "x-internal-request": "true" },
+            };
+          } else if (clientRawRequest) {
+            // Judge model and other internal combo calls
+            cleanRawReq = {
+              ...clientRawRequest,
+              headers: { ...clientRawRequest.headers, "x-internal-request": "true" },
+            };
           }
           return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, null, 0, routingContext);
         },
@@ -324,7 +334,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
             let cleanRawReq = clientRawRequest;
             if (isPanel && clientRawRequest) {
               const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
-              cleanRawReq = { ...clientRawRequest, body: cleanBody };
+              cleanRawReq = {
+                ...clientRawRequest,
+                body: cleanBody,
+                headers: { ...clientRawRequest.headers, "x-internal-request": "true" },
+              };
             }
             return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, null, 0, routingContext);
           },

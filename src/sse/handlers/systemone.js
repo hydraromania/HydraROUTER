@@ -127,20 +127,19 @@ export async function handleSystemone(request) {
     });
 
     if (result.success) {
-      if (result.usage) {
-        saveRequestUsage({
-          provider,
-          model,
-          connectionId: credentials.connectionId,
-          apiKey,
-          endpoint: url.pathname,
-          tokens: {
-            ...result.usage,
-            total_tokens: result.usage.prompt_tokens + result.usage.completion_tokens,
-          },
-          status: "success",
-        }).catch(() => {});
-      }
+      const usage = result.usage || { prompt_tokens: 0, completion_tokens: 0 };
+      saveRequestUsage({
+        provider,
+        model,
+        connectionId: credentials.connectionId,
+        apiKey,
+        endpoint: url.pathname,
+        tokens: {
+          ...usage,
+          total_tokens: (usage.prompt_tokens || 0) + (usage.completion_tokens || 0),
+        },
+        status: "success",
+      }).catch(() => {});
       return result.response;
     }
 

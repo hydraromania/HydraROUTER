@@ -12,6 +12,7 @@ export default {
   },
   category: "free",
   noAuth: true,
+  rateLimits: { rpm: 10, tpm: 2000000, rpd: 300, rpdResetHour: 0 },
   transport: {
     baseUrl: "https://opencode.ai",
     headers: {

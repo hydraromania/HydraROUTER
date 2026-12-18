@@ -375,16 +375,23 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     log, provider, model, reqTag
   });
 
+  const isInternal = clientRawRequest?.headers?.["x-internal-request"] === "true";
   const monitoredReq = startMonitoredRequest({
     requestId: reqId,
     apiKey: credentials?.apiKey || apiKey,
-    clientApiKey: apiKey || null,
-    keyName: clientRawRequest?.headers?.["x-key-name"] || clientRawRequest?.headers?.["authorization"]?.slice(0, 15) || apiKey,
+    clientApiKey: isInternal ? null : (apiKey || null),
+    keyName: isInternal ? "Intern" : (clientRawRequest?.headers?.["x-key-name"] || clientRawRequest?.headers?.["authorization"]?.slice(0, 15) || apiKey),
     providerKeyName: credentials?.connectionName || null,
     clientModel: body.model || `${provider}/${model}`,
     provider,
     providerModel: model,
     abortController: streamController?.controller,
+    // Monitor-driven reroute (no-response/thinking timeout). The abort itself
+    // propagates to chat.js via the 499 status, which already handles fallback
+    // to the next model. onReroute is kept so the monitor can record intent.
+    onReroute: (targetModel) => {
+      if (targetModel) monitoredReq.targetModel = targetModel;
+    },
   });
   attachMonitoredRequest(reqId, { provider, model });
 

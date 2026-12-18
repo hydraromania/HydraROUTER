@@ -1,12 +1,12 @@
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 
 export const REQUEST_TONES = {
-  routing: { color: "#818cf8", label: "Routing", icon: "route" },
-  waiting: { color: "#38bdf8", label: "Waiting for provider", icon: "hourglass_top" },
-  thinking: { color: "#c084fc", label: "Thinking", icon: "psychology" },
+  connecting: { color: "#818cf8", label: "Se conectează", icon: "cloud_sync" },
+  waiting: { color: "#38bdf8", label: "Se așteaptă provider", icon: "hourglass_top" },
+  thinking: { color: "#c084fc", label: "Gândire", icon: "psychology" },
   streaming: { color: "#34d399", label: "Streaming", icon: "stream" },
-  completed: { color: "#34d399", label: "Completed", icon: "check_circle" },
-  error: { color: "#fb7185", label: "Error", icon: "error" },
+  completed: { color: "#34d399", label: "Completat", icon: "check_circle" },
+  error: { color: "#fb7185", label: "Eroare", icon: "error" },
 };
 
 export function formatCompact(value) {
@@ -55,7 +55,8 @@ export function getRequestStage(request) {
   if (request.hasStreamStarted) return "streaming";
   if (request.isThinking) return "thinking";
   if (request.hasResponded) return "waiting";
-  return "routing";
+  // Active but no response headers yet — upstream connection in progress
+  return "connecting";
 }
 
 const ROUTING_LABELS = {
