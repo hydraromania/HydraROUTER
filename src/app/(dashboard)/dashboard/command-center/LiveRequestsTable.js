@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Button } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { cn } from "@/shared/utils/cn";
-import { formatClock, formatDuration, formatRequestModel, getRequestTone, getComboRoutingPresentation } from "./dashboardUtils";
+import { formatClock, formatDuration, formatRequestModel, getRequestTone, getComboRoutingPresentation, getRequestStage } from "./dashboardUtils";
 
 const PAGE_STEP = 8;
 
@@ -26,12 +26,23 @@ function ComboRoutingBadge({ request }) {
   );
 }
 
-function RequestStatus({ request }) {
-  const tone = getRequestTone(request);
+function RequestStatus({ request, now }) {
+  const tone = getRequestTone(request, now);
+  const stage = getRequestStage(request, now);
+  const elapsed = now - (request.startTime || now);
+  const showElapsed = stage === "connecting" || stage === "queued";
+  const elapsedStr = showElapsed ? ` ${formatDuration(elapsed)}` : "";
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10px] font-medium" style={{ color: tone.color }}>
       <span className="material-symbols-outlined text-[14px]">{tone.icon}</span>
-      {request.status === "error" && request.error ? <span className="max-w-[180px] truncate" title={request.error}>{request.error}</span> : tone.label}
+      {request.status === "error" && request.error ? (
+        <span className="max-w-[180px] truncate" title={request.error}>{request.error}</span>
+      ) : (
+        <>
+          {tone.label}
+          {elapsedStr}
+        </>
+      )}
     </span>
   );
 }
@@ -176,7 +187,7 @@ export default function LiveRequestsTable({
                             <span className="max-w-[100px] truncate text-[10px] text-text-muted">{request.provider || "—"}</span>
                           </div>
                         </td>
-                        <td><RequestStatus request={request} /></td>
+                        <td><RequestStatus request={request} now={now} /></td>
                         <td className="whitespace-nowrap text-right font-mono text-[10px]">
                           <div className="text-text-main">{responseTime !== null ? formatDuration(responseTime) : "—"}</div>
                           <div className="mt-0.5 text-text-subtle">{formatDuration(elapsed)}</div>
@@ -192,7 +203,7 @@ export default function LiveRequestsTable({
 
           <div className="divide-y divide-white/[0.05] md:hidden">
             {visible.map((request) => {
-              const tone = getRequestTone(request);
+              const tone = getRequestTone(request, now);
               return (
                 <button key={request.id} type="button" className={cn("w-full p-4 text-left", selectedRequestId === request.id && "bg-brand-500/[0.06]")} onClick={() => onSelectRequest(request)}>
                   <div className="flex items-start justify-between gap-3">

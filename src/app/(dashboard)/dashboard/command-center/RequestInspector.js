@@ -75,7 +75,7 @@ export default function RequestInspector({
     );
   }
 
-  const tone = getRequestTone(request);
+  const tone = getRequestTone(request, now);
   const visibleEvents = replayIndex === null ? events : events.slice(0, replayIndex + 1);
   const elapsed = (request.endTime || now) - request.startTime;
 

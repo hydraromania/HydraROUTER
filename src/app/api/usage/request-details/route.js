@@ -3,7 +3,7 @@ import { getRequestDetails } from "@/lib/usageDb";
 
 /**
  * GET /api/usage/request-details
- * Query parameters: page, pageSize (1-100), provider, model, connectionId, status, startDate, endDate
+ * Query parameters: page, pageSize (1-10000), provider, model, connectionId, status, startDate, endDate
  */
 export async function GET(request) {
   try {
@@ -27,9 +27,11 @@ export async function GET(request) {
       );
     }
     
-    if (pageSize < 1 || pageSize > 100) {
+    // Allow larger pageSize for internal dashboard use (up to 10000)
+    // External consumers should use reasonable page sizes
+    if (pageSize < 1 || pageSize > 10000) {
       return NextResponse.json(
-        { error: "PageSize must be between 1 and 100" },
+        { error: "PageSize must be between 1 and 10000" },
         { status: 400 }
       );
     }

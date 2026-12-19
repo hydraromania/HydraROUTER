@@ -52,11 +52,19 @@ function resolveMonitorTimeouts(provider, model) {
   const meta = getModelMeta(provider, model) || getModelMeta(PROVIDER_ID_TO_ALIAS[provider] || provider, model) || {};
   const noResponseMs = Number(meta.noResponseTimeoutMs);
   const thinkingMs = Number(meta.thinkingTimeoutMs);
+  const connectMs = Number(meta.connectTimeoutMs);
   return {
     noResponseMs: Number.isFinite(noResponseMs) && noResponseMs > 0 ? noResponseMs : NO_RESPONSE_TIMEOUT_MS,
     thinkingMs: Number.isFinite(thinkingMs) && thinkingMs > 0 ? thinkingMs : THINKING_TIMEOUT_MS,
+    connectMs: Number.isFinite(connectMs) && connectMs > 0 ? connectMs : CONNECT_TIMEOUT_MS,
   };
 }
+
+// Dedicated timeout for the "connecting" phase (waiting for upstream response headers).
+// If the provider doesn't send headers within this window, the request is failed
+// instead of lingering indefinitely in "connecting" state on the dashboard.
+const CONNECT_TIMEOUT_MS = Number(process.env.NINEROUTER_CONNECT_TIMEOUT_MS) > 0 ? Number(process.env.NINEROUTER_CONNECT_TIMEOUT_MS) : 30 * 1000;
+
 const REQUEST_RETENTION_MS = 10 * 1000; // keep finished requests visible for 10s
 const REROUTE_HINT_TTL_MS = 2 * 60 * 1000; // a manual target applies to the next retry within 2 minutes
 
@@ -118,6 +126,7 @@ export function startMonitoredRequest({ requestId, apiKey, clientApiKey, keyName
   const timeouts = resolveMonitorTimeouts(provider, providerModel);
   request.noResponseTimeoutMs = timeouts.noResponseMs;
   request.thinkingTimeoutMs = timeouts.thinkingMs;
+  request.connectTimeoutMs = timeouts.connectMs;
 
   monitor.requests.set(requestId, request);
   emitUpdate();
@@ -151,6 +160,16 @@ export function startMonitoredRequest({ requestId, apiKey, clientApiKey, keyName
 
     const noResponseMs = req.noResponseTimeoutMs || NO_RESPONSE_TIMEOUT_MS;
     const thinkingMs = req.thinkingTimeoutMs || THINKING_TIMEOUT_MS;
+    const connectMs = req.connectTimeoutMs || CONNECT_TIMEOUT_MS;
+
+    // Timeout case 0: stuck in "connecting" — no response headers received within
+    // the connect timeout. This catches upstream connection stalls (DNS, TLS,
+    // proxy, queue) before the longer noResponseMs budget applies.
+    if (!req.hasResponded && !req.hasStreamStarted && !req.isThinking && elapsed > connectMs) {
+      failMonitoredRequest(req, `Connection timeout (>${Math.round(connectMs / 1000)}s) — no response headers received`);
+      clearInterval(timer);
+      return;
+    }
 
     // Timeout case 1: no consumable output within the model's no-response budget.
     // This also covers an upstream that sent headers but then never produced a

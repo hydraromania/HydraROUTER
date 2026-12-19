@@ -12,6 +12,7 @@ export { default as StatusBadge } from "./StatusBadge";
 export { default as PageHeader } from "./PageHeader";
 export { default as PageTabs } from "./PageTabs";
 export { default as DataTable } from "./DataTable";
+export { default as Pagination } from "./Pagination";
 export { default as RoutingPathBanner } from "./RoutingPathBanner";
 export { default as Toggle } from "./Toggle";
 export { default as ThemeToggle } from "./ThemeToggle";

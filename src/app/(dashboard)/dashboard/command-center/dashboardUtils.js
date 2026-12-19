@@ -1,7 +1,14 @@
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 
+// Providers known to have long queue times before first token (NVIDIA free tier, etc.)
+const SLOW_QUEUE_PROVIDERS = new Set(["nvidia"]);
+
+// Threshold after which "connecting" becomes "queued" (30 seconds)
+const QUEUE_STAGE_THRESHOLD_MS = 30 * 1000;
+
 export const REQUEST_TONES = {
   connecting: { color: "#818cf8", label: "Se conectează", icon: "cloud_sync" },
+  queued: { color: "#fbbf24", label: "În coadă", icon: "schedule" },
   waiting: { color: "#38bdf8", label: "Se așteaptă provider", icon: "hourglass_top" },
   thinking: { color: "#c084fc", label: "Gândire", icon: "psychology" },
   streaming: { color: "#34d399", label: "Streaming", icon: "stream" },
@@ -48,7 +55,7 @@ export function formatRequestModel(request) {
   return request.providerKeyName ? `${model} · ${request.providerKeyName}` : model;
 }
 
-export function getRequestStage(request) {
+export function getRequestStage(request, now = Date.now()) {
   if (!request) return "waiting";
   if (request.status === "error") return "error";
   if (request.status === "completed") return "completed";
@@ -56,6 +63,11 @@ export function getRequestStage(request) {
   if (request.isThinking) return "thinking";
   if (request.hasResponded) return "waiting";
   // Active but no response headers yet — upstream connection in progress
+  const elapsed = now - (request.startTime || now);
+  // For providers known to have long queues, show "queued" after threshold
+  if (SLOW_QUEUE_PROVIDERS.has(request.provider) && elapsed > QUEUE_STAGE_THRESHOLD_MS) {
+    return "queued";
+  }
   return "connecting";
 }
 
@@ -84,8 +96,8 @@ export function getComboRoutingPresentation(request) {
   };
 }
 
-export function getRequestTone(request) {
-  return REQUEST_TONES[getRequestStage(request)] || REQUEST_TONES.waiting;
+export function getRequestTone(request, now = Date.now()) {
+  return REQUEST_TONES[getRequestStage(request, now)] || REQUEST_TONES.waiting;
 }
 
 export function flattenMonitoringSnapshot(snapshot) {

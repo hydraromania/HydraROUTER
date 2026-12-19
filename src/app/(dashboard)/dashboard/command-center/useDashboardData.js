@@ -157,7 +157,8 @@ export default function useDashboardData() {
       try {
         const start = new Date();
         start.setHours(0, 0, 0, 0);
-        const data = await fetchJson(`/api/usage/request-details?page=1&pageSize=100&startDate=${encodeURIComponent(start.toISOString())}`);
+        // Fetch all records for today (no page limit) to compute accurate success rate / p95
+        const data = await fetchJson(`/api/usage/request-details?page=1&pageSize=10000&startDate=${encodeURIComponent(start.toISOString())}`);
         if (!stopped) setHistory(data?.details || []);
       } catch {
         // Latency columns intentionally remain empty when details are disabled.
