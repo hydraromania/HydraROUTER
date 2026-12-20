@@ -17,9 +17,10 @@ function visibleModelIds(provider, hasConfig, overrideModels, persistedModels, d
   const alias = getProviderAlias(provider);
   const disabled = new Set([...(disabledByAlias[alias] || []), ...(disabledByAlias[provider] || [])]);
   const configured = getConfiguredModelsForProvider(provider);
-  const available = new Set([...configured, ...(getModelsByProviderId(provider) || []).filter((m) => (m?.kind || m?.type || "llm") === "llm").map((m) => m.id).filter(Boolean)]);
+  const registryModels = (getModelsByProviderId(provider) || []).map((m) => m.id).filter(Boolean);
+  const available = new Set([...configured, ...registryModels]);
   for (const model of customModels || []) {
-    if (!model?.id || (model.type && model.type !== "llm")) continue;
+    if (!model?.id) continue;
     if (model.providerAlias === alias || model.providerAlias === provider) available.add(model.id);
   }
   for (const target of Object.values(modelAliases || {})) {
@@ -27,10 +28,10 @@ function visibleModelIds(provider, hasConfig, overrideModels, persistedModels, d
     const prefix = target.startsWith(`${alias}/`) ? `${alias}/` : target.startsWith(`${provider}/`) ? `${provider}/` : null;
     if (prefix) available.add(target.slice(prefix.length));
   }
-  const known = hasConfig ? available : null;
-  return [...new Set([...overrideModels, ...configured, ...persistedModels])]
+  const all = new Set([...available, ...overrideModels, ...persistedModels]);
+  return [...all]
     .filter((modelId) => !disabled.has(modelId))
-    .filter((modelId) => !known || known.has(modelId));
+    .filter((modelId) => !hasConfig || available.has(modelId));
 }
 
 export async function GET(request) {
