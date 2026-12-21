@@ -109,6 +109,14 @@ export function createSSEStream(options = {}) {
   let totalContentLength = 0;
   let accumulatedContent = "";
   let accumulatedThinking = "";
+  const syncStreamPreview = (updates) => {
+    if (!requestId) return;
+    updateMonitoredRequest(requestId, {
+      ...updates,
+      streamContent: accumulatedContent,
+      streamThinking: accumulatedThinking,
+    });
+  };
   let ttftAt = null;
   let sseLineCount = 0;
   let sseEmittedCount = 0;
@@ -420,12 +428,10 @@ export function createSSEStream(options = {}) {
                 if (!passthroughLoopTrip) passthroughLoopTrip = thinkingLoopGuard.push(reasoning);
               }
 
-              if (requestId) {
-                if (accumulatedContent.length > 0 || chunkCarriesToolCall(parsed)) {
-                  updateMonitoredRequest(requestId, { hasStreamStarted: true, isThinking: false });
-                } else if (accumulatedThinking.length > 0) {
-                  updateMonitoredRequest(requestId, { isThinking: true });
-                }
+              if (accumulatedContent.length > 0 || chunkCarriesToolCall(parsed)) {
+                syncStreamPreview({ hasStreamStarted: true, isThinking: false });
+              } else if (accumulatedThinking.length > 0) {
+                syncStreamPreview({ isThinking: true });
               }
 
               const extracted = extractUsage(parsed);
@@ -566,12 +572,10 @@ export function createSSEStream(options = {}) {
           }
         }
 
-        if (requestId) {
-          if (accumulatedContent.length > 0 || chunkCarriesToolCall(parsed)) {
-            updateMonitoredRequest(requestId, { hasStreamStarted: true, isThinking: false });
-          } else if (accumulatedThinking.length > 0) {
-            updateMonitoredRequest(requestId, { isThinking: true });
-          }
+        if (accumulatedContent.length > 0 || chunkCarriesToolCall(parsed)) {
+          syncStreamPreview({ hasStreamStarted: true, isThinking: false });
+        } else if (accumulatedThinking.length > 0) {
+          syncStreamPreview({ isThinking: true });
         }
 
         // Extract usage

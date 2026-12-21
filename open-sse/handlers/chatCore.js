@@ -41,6 +41,21 @@ import { resolveSessionId } from "../utils/sessionManager.js";
 import { startMonitoredRequest, updateMonitoredRequest, finishMonitoredRequest } from "@/lib/requestMonitor.js";
 import { attachMonitoredRequest, recordRoutingEvent } from "@/lib/routingTrace.js";
 
+function resolveExitInfo(providerSpecificData = {}) {
+  const relayUrl = providerSpecificData?.vercelRelayUrl || "";
+  const proxyUrl = providerSpecificData?.connectionProxyEnabled === true
+    ? providerSpecificData?.connectionProxyUrl || ""
+    : "";
+  const raw = relayUrl || proxyUrl;
+  if (!raw) return { exitIp: "direct", exitVia: "direct" };
+  try {
+    const parsed = new URL(raw);
+    return { exitIp: parsed.hostname || raw, exitVia: relayUrl ? "relay" : "proxy" };
+  } catch {
+    return { exitIp: String(raw), exitVia: relayUrl ? "relay" : "proxy" };
+  }
+}
+
 function buildAbortResult(monitoredReq) {
   // A manual Stop from the dashboard must surface as an error to the client,
   // never as a silent retry on another model/account.
@@ -376,6 +391,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   });
 
   const isInternal = clientRawRequest?.headers?.["x-internal-request"] === "true";
+  const exitInfo = resolveExitInfo(credentials?.providerSpecificData);
   const monitoredReq = startMonitoredRequest({
     requestId: reqId,
     apiKey: credentials?.apiKey || apiKey,
@@ -392,6 +408,8 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     onReroute: (targetModel) => {
       if (targetModel) monitoredReq.targetModel = targetModel;
     },
+    exitIp: exitInfo.exitIp,
+    exitVia: exitInfo.exitVia,
   });
   attachMonitoredRequest(reqId, { provider, model });
 

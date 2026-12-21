@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Button } from "@/shared/components";
 import { formatClock, formatDuration, formatRequestModel, getRequestTone } from "./dashboardUtils";
@@ -53,9 +53,18 @@ export default function RequestInspector({
   events = [],
   replayIndex = null,
   onToggleReplay,
+  streamOpen = false,
+  onToggleStream,
 }) {
   const reduceMotion = useReducedMotion();
   const [copied, setCopied] = useState(false);
+  const streamRef = useRef(null);
+
+  useEffect(() => {
+    if (streamOpen && streamRef.current) {
+      streamRef.current.scrollTop = streamRef.current.scrollHeight;
+    }
+  }, [streamOpen, request?.id, request?.streamContent, request?.streamThinking]);
 
   if (!request) {
     return (
@@ -185,6 +194,32 @@ export default function RequestInspector({
         )}
         {traceLoaded && !hasDetailedTrace && request.status === "active" ? (
           <p className="mt-1 rounded-lg border border-border dark:border-white/[0.05] bg-surface-2 dark:bg-black/10 p-2 text-[9px] leading-4 text-text-subtle">Detailed combo decisions appear as the routing pipeline emits them. Monitor milestones remain visible above.</p>
+        ) : null}
+      </div>
+
+      <div className="border-t border-border dark:border-white/[0.05]">
+        <button type="button" className="flex w-full items-center justify-between px-4 py-2.5 text-left" onClick={() => onToggleStream?.()} aria-expanded={streamOpen}>
+          <span className="flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-text-subtle">
+            <span className="material-symbols-outlined text-[14px]">live_tv</span>
+            Live response
+            {request.status === "active" && streamOpen ? <i className="size-1.5 animate-pulse rounded-full bg-emerald-400" /> : null}
+          </span>
+          <span className="material-symbols-outlined text-[16px] text-text-subtle">{streamOpen ? "expand_less" : "expand_more"}</span>
+        </button>
+        {streamOpen ? (
+          <div ref={streamRef} className="custom-scrollbar max-h-[200px] overflow-y-auto border-t border-border dark:border-white/[0.05] bg-black/15 px-4 py-3">
+            {request.streamThinking ? (
+              <pre className="mb-2 whitespace-pre-wrap break-words font-mono text-[9px] leading-4 text-text-subtle">{request.streamThinking}</pre>
+            ) : null}
+            {request.streamContent ? (
+              <pre className="whitespace-pre-wrap break-words font-mono text-[10px] leading-5 text-text-main">{request.streamContent}</pre>
+            ) : request.status === "active" ? (
+              <p className="text-[10px] text-text-subtle">Waiting for streamed tokens…</p>
+            ) : (
+              <p className="text-[10px] text-text-subtle">No streamed response captured yet.</p>
+            )}
+            {request.streamTruncated ? <p className="mt-2 text-[9px] text-text-subtle">Preview truncated at {request.streamContent?.length || 0} characters.</p> : null}
+          </div>
         ) : null}
       </div>
 

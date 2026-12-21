@@ -5,23 +5,41 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Button } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { cn } from "@/shared/utils/cn";
-import { formatClock, formatDuration, formatRequestModel, getRequestTone, getComboRoutingPresentation, getRequestStage } from "./dashboardUtils";
+import { formatClock, formatDuration, formatRequestModel, getRequestTone, getComboRoutingPresentation, getDecisionPresentation, getExitIpPresentation, getRequestStage } from "./dashboardUtils";
 
 const PAGE_STEP = 8;
 
 function ComboRoutingBadge({ request }) {
   const routing = getComboRoutingPresentation(request);
-  if (!routing) return null;
+  const decision = getDecisionPresentation(request);
+  const exit = getExitIpPresentation(request);
+  if (!routing && !decision && !exit) return null;
   return (
-    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5" title={`Combo: ${routing.comboName} · Configured: ${routing.configured || "—"} · Effective: ${routing.effective || "—"}`}>
-      <span className="inline-flex items-center gap-1 rounded bg-brand-500/10 px-1.5 py-0.5 text-[9px] font-medium text-brand-400">
-        <span className="material-symbols-outlined text-[12px]">layers</span>
-        <span className="max-w-[150px] truncate">{routing.comboName}</span>
-      </span>
-      <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-medium ${routing.bypassedSmart ? "bg-amber-500/10 text-amber-400" : "bg-surface-2 text-text-muted"}`}>
-        <span className="material-symbols-outlined text-[12px]">{routing.effective === "smart" ? "psychology" : routing.effective === "round-robin" ? "cycle" : "alt_route"}</span>
-        {routing.label}
-      </span>
+    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5" title={routing ? `Combo: ${routing.comboName} · Configured: ${routing.configured || "—"} · Effective: ${routing.effective || "—"}` : undefined}>
+      {routing ? (
+        <>
+          <span className="inline-flex items-center gap-1 rounded bg-brand-500/10 px-1.5 py-0.5 text-[9px] font-medium text-brand-400">
+            <span className="material-symbols-outlined text-[12px]">layers</span>
+            <span className="max-w-[150px] truncate">{routing.comboName}</span>
+          </span>
+          <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-medium ${routing.bypassedSmart ? "bg-amber-500/10 text-amber-400" : "bg-surface-2 text-text-muted"}`}>
+            <span className="material-symbols-outlined text-[12px]">{routing.effective === "smart" ? "psychology" : routing.effective === "round-robin" ? "cycle" : "alt_route"}</span>
+            {routing.label}
+          </span>
+        </>
+      ) : null}
+      {decision ? (
+        <span className="inline-flex items-center gap-1 rounded bg-violet-500/10 px-1.5 py-0.5 text-[9px] font-medium text-violet-400" title={decision.title}>
+          <span className="material-symbols-outlined text-[12px]">smart_toy</span>
+          <span className="max-w-[150px] truncate">{decision.label}</span>
+        </span>
+      ) : null}
+      {exit ? (
+        <span className="inline-flex items-center gap-1 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9px] font-medium text-text-muted" title={exit.title}>
+          <span className="material-symbols-outlined text-[12px]">public</span>
+          {exit.label}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -47,12 +65,18 @@ function RequestStatus({ request, now }) {
   );
 }
 
-function RequestActions({ request, onInspect, onReroute, onStop }) {
+function RequestActions({ request, onInspect, onReroute, onStop, onWatchStream }) {
+  const canWatchStream = request.status === "active" || request.hasStreamStarted || request.streamContent;
   return (
     <div className="flex items-center justify-end gap-1">
       <button type="button" className="command-icon-button" onClick={(event) => { event.stopPropagation(); onInspect(request); }} title="Inspect request" aria-label={`Inspect ${request.id}`}>
         <span className="material-symbols-outlined">timeline</span>
       </button>
+      {canWatchStream && onWatchStream ? (
+        <button type="button" className="command-icon-button" onClick={(event) => { event.stopPropagation(); onWatchStream(request); }} title="Watch stream" aria-label={`Watch stream for ${request.id}`}>
+          <span className="material-symbols-outlined">live_tv</span>
+        </button>
+      ) : null}
       {request.status === "active" ? (
         <>
           <button type="button" className="command-icon-button" onClick={(event) => { event.stopPropagation(); onReroute(request); }} title="Reroute request" aria-label={`Reroute ${request.id}`}>
@@ -74,6 +98,7 @@ export default function LiveRequestsTable({
   onSelectRequest,
   onReroute,
   onStop,
+  onWatchStream,
   providerFilter,
   keyFilter,
   onClearFilters,
@@ -192,7 +217,7 @@ export default function LiveRequestsTable({
                           <div className="text-text-main">{responseTime !== null ? formatDuration(responseTime) : "—"}</div>
                           <div className="mt-0.5 text-text-subtle">{formatDuration(elapsed)}</div>
                         </td>
-                        <td><RequestActions request={request} onInspect={onSelectRequest} onReroute={onReroute} onStop={onStop} /></td>
+                        <td><RequestActions request={request} onInspect={onSelectRequest} onReroute={onReroute} onStop={onStop} onWatchStream={onWatchStream} /></td>
                       </motion.tr>
                     );
                   })}

@@ -36,5 +36,6 @@ describe("passthrough stream monitoring", () => {
     const req = active.find((r) => r.id === requestId);
     expect(req).toBeDefined();
     expect(req.hasStreamStarted).toBe(true);
+    expect(req.streamContent).toBe("Hello");
   });
 });

@@ -438,8 +438,11 @@ export async function handleComboChat({
     const isPerTurn = policy === "per-turn" || sessionSticky === false;
     const isStrict = policy === "strict";
 
+    // Per-turn means System One re-evaluates every prompt and its choice is
+    // used as-is; the confidence threshold only gates session stickiness.
     let switchThreshold = 0.8;
-    if (policy === "custom") {
+    if (policy === "per-turn" || isPerTurn) switchThreshold = 0;
+    else if (policy === "custom") {
       const custom = Number(confidenceThreshold);
       if (Number.isFinite(custom) && custom > 0) switchThreshold = custom;
     } else if (policy === "smart-switch-70") switchThreshold = 0.7;
@@ -482,9 +485,10 @@ export async function handleComboChat({
               previousModel: activeStickyModel,
               confidence: conf,
               threshold: switchThreshold,
+              decisionModel: smartResult?.routerModel || null,
               reason: "task-changed",
             });
-            log.info("COMBO", `smart-router [smart-switch] task changed → switched from ${activeStickyModel} to ${newChoice} (confidence: ${conf} >= ${switchThreshold})`);
+            log.info("COMBO", `smart-router [smart-switch] task changed → switched from ${activeStickyModel} to ${newChoice} (confidence: ${conf} >= ${switchThreshold}${smartResult?.routerModel ? `, via ${smartResult.routerModel}` : ""})`);
             if (sessionId) {
               setStickyComboModel(comboName, sessionId, newChoice);
               activeStickyModel = newChoice;
@@ -527,18 +531,21 @@ export async function handleComboChat({
               model: smartResult.choice,
               confidence: conf,
               threshold: switchThreshold,
+              decisionModel: smartResult?.routerModel || null,
               reason: "below-threshold",
             });
-            applyPriorityFallback(`smart-switch confidence ${conf} below threshold ${switchThreshold}`, { model: smartResult.choice, confidence: conf, threshold: switchThreshold });
+            applyPriorityFallback(`smart-switch confidence ${conf} below threshold ${switchThreshold}`, { model: smartResult.choice, confidence: conf, threshold: switchThreshold, decisionModel: smartResult?.routerModel || null });
+            log.warn("COMBO", `smart-router skipped ${smartResult.choice} (confidence: ${conf} < ${switchThreshold})`);
           } else {
             rotatedModels = orderModelsByChoice(models, smartResult);
             recordRoutingEvent("combo.smart.selection", "Smart router selected a model", {
               model: smartResult.choice,
               confidence: conf,
               threshold: switchThreshold,
+              decisionModel: smartResult?.routerModel || null,
               reason: isPerTurn ? "per-turn" : "initial-selection",
             });
-            log.info("COMBO", `smart-router selected ${smartResult.choice} (confidence: ${conf ?? "N/A"})`);
+            log.info("COMBO", `smart-router selected ${smartResult.choice} (confidence: ${conf ?? "N/A"}${smartResult?.routerModel ? `, via ${smartResult.routerModel}` : ""})`);
             if (!isPerTurn && sessionId) {
               setStickyComboModel(comboName, sessionId, smartResult.choice);
               activeStickyModel = smartResult.choice;

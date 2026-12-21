@@ -306,7 +306,8 @@ export default function RateLimitsTable({ providerId }) {
                   <td className="p-3 font-mono">{row.count429 || 0}</td>
                   <td className="p-3"><Status row={row} now={now} /></td>
                   <td className="p-3 text-right flex items-center justify-end gap-1">
-                    {row.manualBlockUntil > now ? <button className="text-primary hover:underline" onClick={() => action(row, "unblockManual")}>Unblock</button> : cooldownUntil(row) > now ? <button className="text-primary hover:underline" onClick={() => action(row, "unblock429")}>Clear cooldown</button> : <button className="text-text-muted hover:text-primary" onClick={() => action(row, "reset")} title="Reset"><span className="material-symbols-outlined text-[11px]">refresh</span></button>}
+                    {row.manualBlockUntil > now ? <button className="text-primary hover:underline" onClick={() => action(row, "unblockManual")}>Unblock</button> : <button className="text-text-muted hover:text-red-500" onClick={() => action(row, "blockManual")} title="Block this model on this key (manual, unlock only manually)">Block</button>}
+                    {row.manualBlockUntil <= now && (cooldownUntil(row) > now ? <button className="text-primary hover:underline" onClick={() => action(row, "unblock429")}>Clear cooldown</button> : <button className="text-text-muted hover:text-primary" onClick={() => action(row, "reset")} title="Reset"><span className="material-symbols-outlined text-[11px]">refresh</span></button>)}
                     <button className="text-text-muted hover:text-primary" onClick={() => handleTest(row)} disabled={testing[testKey]} title="Test model + key">
                       <span className={`material-symbols-outlined text-[13px]${testing[testKey] ? " animate-spin" : ""}`}>{testing[testKey] ? "progress_activity" : "science"}</span>
                     </button>

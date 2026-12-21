@@ -43,8 +43,25 @@ async function getKeyMetaMap() {
   return map;
 }
 
+function extractDecisionInfo(trace) {
+  const events = Array.isArray(trace?.events) ? trace.events : [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event?.type !== "combo.smart.selection" && event?.type !== "combo.smart.switch") continue;
+    const meta = event.metadata || {};
+    return {
+      decisionUsed: true,
+      decisionModel: typeof meta.decisionModel === "string" ? meta.decisionModel : null,
+      decisionChoice: typeof meta.model === "string" ? meta.model : null,
+      decisionConfidence: typeof meta.confidence === "number" ? meta.confidence : null,
+    };
+  }
+  return null;
+}
+
 function serializeRequest(req) {
   const trace = getRoutingTraceByRequestId(req.id);
+  const decision = extractDecisionInfo(trace);
   return {
     id: req.id,
     traceId: trace?.id || null,
@@ -56,6 +73,12 @@ function serializeRequest(req) {
     strategy: trace?.strategy || null,
     effectiveStrategy: trace?.effectiveStrategy || trace?.strategy || null,
     isCombo: trace?.isCombo === true,
+    decisionUsed: decision?.decisionUsed === true,
+    decisionModel: decision?.decisionModel || null,
+    decisionChoice: decision?.decisionChoice || null,
+    decisionConfidence: decision?.decisionConfidence ?? null,
+    exitIp: req.exitIp || null,
+    exitVia: req.exitVia || null,
     status: req.status,
     hasResponded: req.hasResponded,
     hasStreamStarted: req.hasStreamStarted,
@@ -68,6 +91,11 @@ function serializeRequest(req) {
     error: req.error,
     manualRerouted: !!req.manualRerouted,
     targetModel: req.targetModel || null,
+    streamContent: req.streamContent || "",
+    streamThinking: req.streamThinking || "",
+    streamContentChars: req.streamContentChars || 0,
+    streamThinkingChars: req.streamThinkingChars || 0,
+    streamTruncated: !!req.streamTruncated,
   };
 }
 

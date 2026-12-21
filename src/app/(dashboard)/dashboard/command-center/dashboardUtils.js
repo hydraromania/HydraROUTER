@@ -96,6 +96,28 @@ export function getComboRoutingPresentation(request) {
   };
 }
 
+export function getDecisionPresentation(request) {
+  if (!request?.decisionUsed) return null;
+  const model = request.decisionModel || null;
+  return {
+    model,
+    label: model ? `Decision: ${model}` : "Decision",
+    title: `Decision model used${model ? `: ${model}` : ""}${request.decisionChoice ? ` → ${request.decisionChoice}` : ""}${typeof request.decisionConfidence === "number" ? ` (confidence ${request.decisionConfidence.toFixed(2)})` : ""}`,
+  };
+}
+
+export function getExitIpPresentation(request) {
+  if (!request?.exitIp) return null;
+  const via = request.exitVia || "direct";
+  const direct = via === "direct";
+  return {
+    ip: request.exitIp,
+    via,
+    label: direct ? "Direct" : request.exitIp,
+    title: direct ? "Direct connection (no proxy)" : `Exit IP: ${request.exitIp} (${via})`,
+  };
+}
+
 export function getRequestTone(request, now = Date.now()) {
   return REQUEST_TONES[getRequestStage(request, now)] || REQUEST_TONES.waiting;
 }

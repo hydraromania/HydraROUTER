@@ -61,6 +61,7 @@ describe("System One router ordered failover", () => {
     expect(handleSystemoneCore.mock.calls[0][0].modelInfo.model).toBe("router-a");
     expect(handleSystemoneCore.mock.calls[1][0].modelInfo.model).toBe("router-b");
     expect(route?.choice).toBe(models[0]);
+    expect(route?.routerModel).toBe("oc/router-b");
   });
 
   it("returns the first router's answer without calling the second", async () => {

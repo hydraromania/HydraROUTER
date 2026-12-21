@@ -3,6 +3,7 @@ import { resolveConnectionProxyConfig, pickProxyPoolId } from "@/lib/network/con
 import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getEarliestModelLockUntil } from "open-sse/services/accountFallback.js";
 import { rateLimitTracker } from "open-sse/services/rateLimitTracker.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
+import { isGoogleFamilyProvider } from "open-sse/config/modelRateLimits.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
 import { getAntigravityQuotaCache, getAntigravityModelQuota } from "./antigravityQuota.js";
 import * as log from "../utils/logger.js";
@@ -311,6 +312,17 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   // Record the 429 against the model tracker for every handler. Google-family
   // quota errors get a strike-based cooldown (short retries, then daily reset).
   const providerId = resolveProviderId(provider);
+
+  // A Gemini-family key can be valid while lacking access to a specific model;
+  // upstream answers 404. Block that connection only for this model until the
+  // user unblocks it, instead of retrying the same key after a short cooldown.
+  if (Number(status) === 404 && model && isGoogleFamilyProvider(providerId)) {
+    await rateLimitTracker.recordManualBlock(connectionId, model, providerId);
+    const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
+    log.warn("AUTH", `${connName} manually blocked for ${model} after 404`);
+    return { shouldFallback: true, cooldownMs: 0 };
+  }
+
   const quotaHit = Number(status) === 429 && provider
     ? await rateLimitTracker.recordRateLimitHit(connectionId, model || "__all__", providerId, {
         status: Number(status),

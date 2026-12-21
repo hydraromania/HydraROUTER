@@ -371,6 +371,46 @@ describe("System One Smart Combo Router", () => {
       expect(calls[0]).toBe("cx/gpt-5-mini");
     });
 
+    it("uses the decision model choice under per-turn policy even with low confidence", async () => {
+      const calls = [];
+      const handleSingleModel = vi.fn(async (_body, model) => {
+        calls.push(model);
+        return okResponse(`Answer from ${model}`);
+      });
+      const resolveSmartChoice = vi.fn(async () => ({
+        choice: "ds/deepseek-v4",
+        confidence: 0.21,
+        probabilities: { "ds/deepseek-v4": 0.21, "cx/gpt-5-mini": 0.19 },
+        routerModel: "gemini/gemini-decision-2",
+      }));
+
+      let trace;
+      await withRoutingTrace({ clientModel: "dev-combo" }, async () => {
+        await handleComboChat({
+          body: { messages: [{ role: "user", content: "Pick a model" }] },
+          models: ["cx/gpt-5-mini", "ds/deepseek-v4"],
+          handleSingleModel,
+          log,
+          comboName: "dev-combo",
+          comboStrategy: "smart",
+          sessionId: "session-per-turn",
+          smartPolicy: "per-turn",
+          sessionSticky: false,
+          confidenceThreshold: 0,
+          resolveSmartChoice,
+        });
+        trace = listRoutingTraces(1)[0];
+      });
+
+      expect(calls[0]).toBe("ds/deepseek-v4");
+      expect(trace.effectiveStrategy).toBe("smart");
+      const selection = trace.events.find((event) => event.type === "combo.smart.selection");
+      expect(selection?.metadata).toMatchObject({
+        model: "ds/deepseek-v4",
+        decisionModel: "gemini/gemini-decision-2",
+      });
+    });
+
     it("supports strict lock policy: never calls router on subsequent turns", async () => {
       const calls = [];
       const handleSingleModel = vi.fn(async (_body, model) => {

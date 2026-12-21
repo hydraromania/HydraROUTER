@@ -16,7 +16,7 @@ async function update(keyId, modelId, providerId, fields) {
   const db = await getAdapter();
   const current = db.get("SELECT * FROM rateLimits WHERE keyId=? AND modelId=? AND providerId=?", [keyId, modelId, providerId]);
   const next = {
-    keyId, modelId, providerId, rpdCount: 0, rpdResetAt: 0, rpmCount: 0, rpmResetAt: 0,
+    keyId, modelId, providerId, rpdCount: 0, rpdResetAt: (fields?.rpdResetAt || current?.rpdResetAt || 0), rpmCount: 0, rpmResetAt: 0,
     tpmCount: 0, tpmResetAt: 0, rateLimitedUntil: 0, manualBlockUntil: 0, count429: 0,
     quotaStrikes: 0, cooldownKind: null,
     discoveredRpd: null, discoveredRpm: null, discoveredTpm: null, quotaProject: null,

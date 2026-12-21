@@ -17,8 +17,8 @@ if (!global._requestMonitor) {
 const monitor = global._requestMonitor;
 if (!monitor.rerouteHints) monitor.rerouteHints = new Map();
 const FAILURE_WINDOW_MS = 3 * 60 * 1000; // 3 minutes
-const THINKING_TIMEOUT_MS = Number(process.env.NINEROUTER_THINKING_TIMEOUT_MS) > 0 ? Number(process.env.NINEROUTER_THINKING_TIMEOUT_MS) : 60 * 1000;
-const NO_RESPONSE_TIMEOUT_MS = Number(process.env.NINEROUTER_NO_RESPONSE_TIMEOUT_MS) > 0 ? Number(process.env.NINEROUTER_NO_RESPONSE_TIMEOUT_MS) : 120 * 1000;
+const THINKING_TIMEOUT_MS = Number(process.env.NINEROUTER_THINKING_TIMEOUT_MS) > 0 ? Number(process.env.NINEROUTER_THINKING_TIMEOUT_MS) : 180 * 1000;
+const NO_RESPONSE_TIMEOUT_MS = Number(process.env.NINEROUTER_NO_RESPONSE_TIMEOUT_MS) > 0 ? Number(process.env.NINEROUTER_NO_RESPONSE_TIMEOUT_MS) : 180 * 1000;
 // Hard ceiling for any single streamed request: a stalled stream that keeps
 // trickling bytes never trips the stall watchdog, and a repetition the loop
 // breaker misses still burns the router. Cap at MAX_STREAM_DURATION_MS
@@ -67,6 +67,9 @@ const CONNECT_TIMEOUT_MS = Number(process.env.NINEROUTER_CONNECT_TIMEOUT_MS) > 0
 
 const REQUEST_RETENTION_MS = 10 * 1000; // keep finished requests visible for 10s
 const REROUTE_HINT_TTL_MS = 2 * 60 * 1000; // a manual target applies to the next retry within 2 minutes
+// Live response preview is capped so the monitoring snapshot stays small.
+const MAX_LIVE_RESPONSE_CHARS = 16000;
+const LIVE_STREAM_EMIT_INTERVAL_MS = 250;
 
 monitor.emitter.setMaxListeners(100);
 
@@ -97,7 +100,7 @@ function scheduleRemoval(requestId) {
   }, REQUEST_RETENTION_MS);
 }
 
-export function startMonitoredRequest({ requestId, apiKey, clientApiKey, keyName, providerKeyName, clientModel, provider, providerModel, abortController, onReroute }) {
+export function startMonitoredRequest({ requestId, apiKey, clientApiKey, keyName, providerKeyName, clientModel, provider, providerModel, abortController, onReroute, exitIp, exitVia }) {
   const request = {
     id: requestId,
     apiKey,
@@ -121,6 +124,13 @@ export function startMonitoredRequest({ requestId, apiKey, clientApiKey, keyName
     onReroute,
     manualRerouted: false,
     targetModel: null,
+    exitIp: exitIp || null,
+    exitVia: exitVia || null,
+    streamContent: "",
+    streamThinking: "",
+    streamContentChars: 0,
+    streamThinkingChars: 0,
+    streamTruncated: false,
   };
 
   const timeouts = resolveMonitorTimeouts(provider, providerModel);
@@ -251,22 +261,59 @@ export function updateMonitoredRequest(requestId, updates) {
   const req = monitor.requests.get(requestId);
   if (!req || req.status !== "active") return;
 
-  if (updates.hasResponded === true && !req.respondedAt) {
+  const payload = { ...updates };
+  const rawContent = typeof payload.streamContent === "string" ? payload.streamContent : null;
+  const rawThinking = typeof payload.streamThinking === "string" ? payload.streamThinking : null;
+  delete payload.streamContent;
+  delete payload.streamThinking;
+  delete payload.streamContentChars;
+  delete payload.streamThinkingChars;
+
+  const previous = {
+    hasResponded: req.hasResponded,
+    hasStreamStarted: req.hasStreamStarted,
+    isThinking: req.isThinking,
+    status: req.status,
+  };
+
+  if (payload.hasResponded === true && !req.respondedAt) {
     req.respondedAt = Date.now();
   }
 
-  if (updates.isThinking === true && !req.isThinking) {
+  if (payload.isThinking === true && !req.isThinking) {
     req.thinkingStartTime = Date.now();
   }
 
-  if (updates.hasStreamStarted === true) {
+  if (payload.hasStreamStarted === true) {
     req.isThinking = false;
     if (req.thinkingStartTime) {
       req.thinkingDurationMs = Date.now() - req.thinkingStartTime;
     }
   }
 
-  Object.assign(req, updates);
+  Object.assign(req, payload);
+
+  if (rawContent !== null) {
+    req.streamContent = rawContent.slice(0, MAX_LIVE_RESPONSE_CHARS);
+    req.streamContentChars = rawContent.length;
+    if (rawContent.length > MAX_LIVE_RESPONSE_CHARS) req.streamTruncated = true;
+  }
+  if (rawThinking !== null) {
+    req.streamThinking = rawThinking.slice(0, MAX_LIVE_RESPONSE_CHARS);
+    req.streamThinkingChars = rawThinking.length;
+    if (rawThinking.length > MAX_LIVE_RESPONSE_CHARS) req.streamTruncated = true;
+  }
+
+  const hasPreview = rawContent !== null || rawThinking !== null;
+  const stateChanged = req.hasResponded !== previous.hasResponded
+    || req.hasStreamStarted !== previous.hasStreamStarted
+    || req.isThinking !== previous.isThinking
+    || req.status !== previous.status;
+  const now = Date.now();
+  if (hasPreview && !stateChanged && now - (req.lastStreamPreviewEmitAt || 0) < LIVE_STREAM_EMIT_INTERVAL_MS) {
+    return;
+  }
+  if (hasPreview) req.lastStreamPreviewEmitAt = now;
   emitUpdate();
 }
 

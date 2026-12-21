@@ -21,6 +21,8 @@ describe("System One provider registry", () => {
     expect(entry.hasFree).toBeUndefined();
     expect(entry.models.some((model) => model.id.includes("nemotron-3_5-embed"))).toBe(false);
     expect(entry.models.find((model) => model.id === "thinkingmachines/inkling-2-small")).toMatchObject({ rpm: 20, rpd: 200 });
+    expect(entry.models.find((model) => model.id === "thinkingmachines/inkling-2-mini")).toMatchObject({ contextLength: 1048576, rpm: 20, rpd: 200 });
+    expect(entry.models.find((model) => model.id === "nvidia/nemotron-3-ultra-550b-a55b")).toMatchObject({ contextLength: 1048576, rpm: 5, rpd: 20 });
   });
 
   it("configures NVIDIA and Gemini decision models", async () => {

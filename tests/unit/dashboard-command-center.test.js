@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSceneModel } from "../../src/app/(dashboard)/dashboard/command-center/sceneModel.js";
-import { buildProviderHealth, flattenMonitoringSnapshot, formatRequestModel, getComboRoutingPresentation } from "../../src/app/(dashboard)/dashboard/command-center/dashboardUtils.js";
+import { buildProviderHealth, flattenMonitoringSnapshot, formatRequestModel, getComboRoutingPresentation, getDecisionPresentation, getExitIpPresentation } from "../../src/app/(dashboard)/dashboard/command-center/dashboardUtils.js";
 
 function fixture() {
   const first = {
@@ -65,6 +65,18 @@ describe("dashboard command center model", () => {
     expect(getComboRoutingPresentation({ comboName: "dev", strategy: "round-robin", effectiveStrategy: "round-robin" }).label).toBe("Round robin");
     expect(getComboRoutingPresentation({ strategy: "single", effectiveStrategy: "single" })).toBeNull();
     expect(getComboRoutingPresentation({ comboName: "adapter", strategy: "fallback", isCombo: false })).toBeNull();
+  });
+
+  it("presents the decision model badge and exit IP next to routing", () => {
+    expect(getDecisionPresentation({ decisionUsed: true, decisionModel: "gemini/gemini-decision-2", decisionChoice: "gemini/gemini-2.5-flash" })).toMatchObject({
+      label: "Decision: gemini/gemini-decision-2",
+    });
+    expect(getDecisionPresentation({ decisionUsed: false })).toBeNull();
+    expect(getExitIpPresentation({ exitIp: "86.125.216.2", exitVia: "proxy" })).toMatchObject({
+      label: "86.125.216.2",
+      title: "Exit IP: 86.125.216.2 (proxy)",
+    });
+    expect(getExitIpPresentation({ exitIp: "direct", exitVia: "direct" })).toMatchObject({ label: "Direct" });
   });
 
   it("computes provider success and real latency percentiles", () => {

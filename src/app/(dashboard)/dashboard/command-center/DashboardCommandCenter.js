@@ -33,6 +33,7 @@ export default function DashboardCommandCenter() {
   const [selectedRequestSnapshot, setSelectedRequestSnapshot] = useState(null);
   const [selectedProvider, setSelectedProvider] = useState(null);
   const [selectedKey, setSelectedKey] = useState(null);
+  const [streamOpenId, setStreamOpenId] = useState(null);
   const [now, setNow] = useState(0);
   const [showReroute, setShowReroute] = useState(false);
   const [internalModels, setInternalModels] = useState({});
@@ -80,7 +81,14 @@ export default function DashboardCommandCenter() {
     if (!request) return;
     setSelectedRequestId(request.id);
     setSelectedRequestSnapshot(request);
+    setStreamOpenId(null);
     window.history.replaceState(null, "", `/dashboard?request=${encodeURIComponent(request.id)}`);
+  };
+
+  const watchStream = (request) => {
+    if (!request) return;
+    selectRequest(request);
+    setStreamOpenId(request.id);
   };
 
   const clearInspector = () => {
@@ -88,6 +96,7 @@ export default function DashboardCommandCenter() {
     window.history.replaceState(null, "", "/dashboard");
     setSelectedRequestId(null);
     setSelectedRequestSnapshot(null);
+    setStreamOpenId(null);
   };
 
   const handleToggleReplay = () => {
@@ -243,6 +252,8 @@ export default function DashboardCommandCenter() {
               events={traceEvents}
               replayIndex={replayIndex}
               onToggleReplay={handleToggleReplay}
+              streamOpen={streamOpenId === selectedRequest?.id}
+              onToggleStream={() => setStreamOpenId((current) => current === selectedRequest?.id ? null : selectedRequest?.id || null)}
             />
           </motion.div>
         </AnimatePresence>
@@ -255,6 +266,7 @@ export default function DashboardCommandCenter() {
         onSelectRequest={selectRequest}
         onReroute={openReroute}
         onStop={setStopCandidate}
+        onWatchStream={watchStream}
         providerFilter={selectedProvider}
         keyFilter={selectedKey}
         onClearFilters={() => { setSelectedProvider(null); setSelectedKey(null); }}

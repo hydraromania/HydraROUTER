@@ -144,7 +144,7 @@ async function evaluateRouterModel({ targetModel, state, criteria, log, timeoutM
       return null;
     }
 
-    return route;
+    return { ...route, routerModel: targetModel };
   } catch (err) {
     log?.warn?.("COMBO", `smart-router: evaluation aborted (${err?.message || String(err)})`);
     return null;

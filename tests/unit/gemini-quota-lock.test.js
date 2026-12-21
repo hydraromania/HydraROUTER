@@ -45,6 +45,7 @@ afterAll(() => {
 
 beforeEach(() => {
   mockDb.updateProviderConnection.mockClear();
+  mockDb.updateManualBlockUntil.mockClear();
   mockDb.getProviderConnections.mockResolvedValue([
     { id: "lock-conn", provider: "gemini", name: "key", backoffLevel: 0 },
   ]);
@@ -99,5 +100,24 @@ describe("markAccountUnavailable Gemini quota locks", () => {
     const update = mockDb.updateProviderConnection.mock.calls[0][1];
     expect(update.backoffLevel).toBe(1);
     expect(new Date(update["modelLock_gpt-test"]).getTime()).toBeLessThan(Date.now() + 60 * 1000);
+  });
+
+  it("manually blocks a Gemini key for the model on 404 instead of a short cooldown", async () => {
+    const model = "gemini-3.8-pro";
+    const result = await markAccountUnavailable("lock-conn", 404, "models/gemini-3.8-pro is not found", "gemini", model);
+
+    expect(result).toEqual({ shouldFallback: true, cooldownMs: 0 });
+    expect(mockDb.updateManualBlockUntil).toHaveBeenCalledWith("lock-conn", model, "gemini", 4102444800000);
+    expect(mockDb.updateProviderConnection).not.toHaveBeenCalled();
+  });
+
+  it("keeps non-Google 404 locks as cooldowns", async () => {
+    const model = "gpt-test";
+    await markAccountUnavailable("lock-conn", 404, "model not found", "openai", model);
+
+    expect(mockDb.updateManualBlockUntil).not.toHaveBeenCalled();
+    expect(mockDb.updateProviderConnection).toHaveBeenCalledWith("lock-conn", expect.objectContaining({
+      [`modelLock_${model}`]: expect.any(String),
+    }));
   });
 });
