@@ -69,6 +69,15 @@ describe("pingModelByKind reasoning models (#3010)", () => {
     expect(result.error).toMatch(/no completion choices/);
   });
 
+  it("returns ok:false instead of throwing when the probe times out", async () => {
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    fetchMock.mockRejectedValue(timeout);
+    const result = await pingModelByKind("openai/gpt-4o", "llm", "http://127.0.0.1:20127");
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("Model test timed out");
+    expect(typeof result.latencyMs).toBe("number");
+  });
+
   it("passes a normal answer with the larger budget", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ choices: [{ message: { content: "Hello!" } }] }));
     const result = await pingModelByKind("openai/gpt-4o", "llm", "http://127.0.0.1:20127");

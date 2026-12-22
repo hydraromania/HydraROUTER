@@ -34,6 +34,7 @@ export default {
     { id: "nvidia/nemotron-3-ultra-550b-a55b", name: "Nemotron 3 Ultra 550B", contextLength: 1048576, connectTimeoutMs: 300000, noResponseTimeoutMs: 300000, thinkingTimeoutMs: 180000, rpm: 5, rpd: 20 },
     { id: "thinkingmachines/inkling-2-small", name: "Inkling 2 Small", contextLength: 1048576, connectTimeoutMs: 300000, noResponseTimeoutMs: 300000, thinkingTimeoutMs: 180000, rpm: 20, rpd: 200 },
     { id: "thinkingmachines/inkling-2-mini", name: "Inkling 2 Mini", contextLength: 1048576, connectTimeoutMs: 300000, noResponseTimeoutMs: 300000, thinkingTimeoutMs: 180000, rpm: 20, rpd: 200 },
+    { id: "qwen/qwen4-35b-a3b", name: "Qwen4 35B A3B", contextLength: 1048576, connectTimeoutMs: 300000, noResponseTimeoutMs: 300000, thinkingTimeoutMs: 180000, rpm: 5, rpd: 20 },
     { id: "perplexity-ai/pplx-decider-v1.3", name: "Perplexity Decider v1.3", contextLength: 32768, kind: "systemone" },
     // Upstream id uses dots: integrate.api.nvidia.com answers 404 for the dashed form.
     // forceStream: the non-streaming lane never returns headers for this queued

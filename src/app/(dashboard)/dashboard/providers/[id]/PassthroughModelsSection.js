@@ -3,6 +3,7 @@
 import { useState } from "react";
 import PropTypes from "prop-types";
 import { Button } from "@/shared/components";
+import ModelSelectModal from "@/shared/components/ModelSelectModal";
 import { getProviderCustomModelRows } from "@/shared/utils/providerCustomModels";
 
 function PassthroughModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onTest, testStatus, isTesting }) {
@@ -90,6 +91,7 @@ PassthroughModelRow.propTypes = {
 export default function PassthroughModelsSection({ providerAlias, modelAliases, customModels, copied, onCopy, onDeleteAlias, onAddCustomModel, onDeleteCustomModel }) {
   const [newModel, setNewModel] = useState("");
   const [adding, setAdding] = useState(false);
+  const [showModelSelect, setShowModelSelect] = useState(false);
 
   const allModels = getProviderCustomModelRows({
     customModels,
@@ -121,13 +123,13 @@ export default function PassthroughModelsSection({ providerAlias, modelAliases, 
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-text-muted">
-        OpenRouter supports any model. Add models and create aliases for quick access.
+        Add models as aliases for quick access. Select from any active provider, or type a model ID.
       </p>
 
       {/* Add new model */}
       <div className="flex items-end gap-2">
         <div className="flex-1">
-          <label htmlFor="new-model-input" className="text-xs text-text-muted mb-1 block">Model ID (from OpenRouter)</label>
+          <label htmlFor="new-model-input" className="text-xs text-text-muted mb-1 block">Model ID</label>
           <input
             id="new-model-input"
             type="text"
@@ -140,6 +142,16 @@ export default function PassthroughModelsSection({ providerAlias, modelAliases, 
         </div>
         <Button size="sm" icon="add" onClick={handleAdd} disabled={!newModel.trim() || adding}>
           {adding ? "Adding..." : "Add"}
+        </Button>
+        <Button
+          size="sm"
+          icon="search"
+          variant="outline"
+          onClick={() => setShowModelSelect(true)}
+          disabled={adding}
+          title="Select an active model from any provider"
+        >
+          Select active
         </Button>
       </div>
 
@@ -157,6 +169,20 @@ export default function PassthroughModelsSection({ providerAlias, modelAliases, 
             />
           ))}
         </div>
+      )}
+      {showModelSelect && (
+        <ModelSelectModal
+          isOpen={showModelSelect}
+          onClose={() => setShowModelSelect(false)}
+          onSelect={(model) => {
+            const value = model?.value || model?.name || model;
+            if (value) onAddCustomModel(value, "llm", providerAlias);
+            setShowModelSelect(false);
+          }}
+          title="Select Active Model"
+          modelAliases={modelAliases}
+          closeOnSelect
+        />
       )}
     </div>
   );

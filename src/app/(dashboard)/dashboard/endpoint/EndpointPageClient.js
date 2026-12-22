@@ -19,6 +19,7 @@ import EndpointRow from "./components/EndpointRow";
 import StatusAlert from "./components/StatusAlert";
 import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
+import KeyModelsModal from "./components/KeyModelsModal";
 export default function APIPageClient({ machineId }) {
   const [keys, setKeys] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -78,6 +79,9 @@ export default function APIPageClient({ machineId }) {
 
   // API key visibility toggle state
   const [visibleKeys, setVisibleKeys] = useState(new Set());
+
+  // Per-key model access editor
+  const [modelsKey, setModelsKey] = useState(null);
 
   // Client-side local/remote detection (UI hint only, not a security gate)
   const [isRemoteHost, setIsRemoteHost] = useState(false);
@@ -1152,11 +1156,34 @@ export default function APIPageClient({ machineId }) {
                   <p className="text-xs text-text-muted mt-1">
                     Created {new Date(key.createdAt).toLocaleDateString()}
                   </p>
+                  <button
+                    onClick={() => setModelsKey(key)}
+                    className={`inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full text-xs transition-colors ${
+                      key.access?.restricted
+                        ? "bg-orange-500/10 text-orange-600 dark:text-orange-400 hover:bg-orange-500/20"
+                        : "bg-primary/10 text-primary hover:bg-primary/20"
+                    }`}
+                    title="Set which models this key can use"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">
+                      {key.access?.restricted ? "lock" : "public"}
+                    </span>
+                    {key.access?.restricted
+                      ? `Restricted — ${key.access.allow?.length || 0} allowed`
+                      : "All models"}
+                  </button>
                   {key.isActive === false && (
                     <p className="text-xs text-orange-500 mt-1">Paused</p>
                   )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                  <button
+                    onClick={() => setModelsKey(key)}
+                    className="p-2 hover:bg-black/5 dark:hover:bg-white/5 rounded text-text-muted hover:text-primary transition-all"
+                    title="Model access"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">tune</span>
+                  </button>
                   <Toggle
                     size="sm"
                     checked={key.isActive ?? true}
@@ -1258,6 +1285,18 @@ export default function APIPageClient({ machineId }) {
           </Button>
         </div>
       </Modal>
+
+      {/* Per-Key Model Access Modal */}
+      <KeyModelsModal
+        isOpen={!!modelsKey}
+        apiKey={modelsKey}
+        onClose={() => setModelsKey(null)}
+        onSaved={(updated) => {
+          if (updated?.id) {
+            setKeys(prev => prev.map(k => k.id === updated.id ? { ...k, ...updated } : k));
+          }
+        }}
+      />
 
       {/* Enable Tunnel Modal */}
       <Modal

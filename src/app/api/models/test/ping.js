@@ -75,7 +75,21 @@ function modelTestTimeoutMs(model) {
   return DEFAULT_TEST_TIMEOUT_MS;
 }
 
-export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:${process.env.PORT || UPDATER_CONFIG.appPort}`, options = {}) {
+export async function pingModelByKind(...args) {
+  const start = Date.now();
+  try {
+    return await probeModelByKind(...args);
+  } catch (err) {
+    const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
+    return {
+      ok: false,
+      latencyMs: Date.now() - start,
+      error: timedOut ? "Model test timed out" : (err?.message || String(err)),
+    };
+  }
+}
+
+async function probeModelByKind(model, kind, baseUrl = `http://127.0.0.1:${process.env.PORT || UPDATER_CONFIG.appPort}`, options = {}) {
   const headers = await getInternalHeaders();
   if (options.connectionId) {
     headers["x-connection-id"] = options.connectionId;

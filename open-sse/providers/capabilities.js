@@ -195,6 +195,9 @@ export const MODEL_CAPABILITIES = {
   "deepseek-v4-1-flash": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },
   "deepseek-flash":      { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 128000, maxOutput: 64000 },
 
+  // Qwen4 35B A3B (NVIDIA NIM): vision-language MoE, 1M combined context, thinking toggleable.
+  "qwen4-35b-a3b": { vision: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1048576, maxOutput: 65536 },
+
   // Qwen plain coder/text (no vision) — registry "vision-model" / "coder-model" aliases
   "vision-model":      { vision: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1000000 },
   "coder-model":       { reasoning: true, thinkingFormat: "qwen", contextWindow: 1000000 },
