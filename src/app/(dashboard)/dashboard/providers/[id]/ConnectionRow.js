@@ -46,7 +46,7 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
       const parsed = new URL(rawProxyUrl);
       maskedProxyUrl = `${parsed.protocol}//${parsed.hostname}${parsed.port ? `:${parsed.port}` : ""}`;
     } catch {
-      maskedProxyUrl = rawProxyUrl;
+      maskedProxyUrl = rawProxyUrl.replace(/([^:@/\s]+):([^@/\s]+)@/g, "***:***@");
     }
   }
 

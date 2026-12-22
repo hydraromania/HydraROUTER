@@ -133,7 +133,7 @@ export default function DashboardCommandCenter() {
       const data = await response.json();
       setInternalModels(data.providers || {});
     } catch {
-      notify.error("Eroare la preluarea modelelor interne");
+      notify.error("Failed to load internal models");
     } finally {
       setLoadingModels(false);
     }
@@ -152,15 +152,15 @@ export default function DashboardCommandCenter() {
       if (response.ok && data.success) {
         const committed = selectedRequest.hasStreamStarted || selectedRequest.isThinking;
         notify.success(committed
-          ? `Cerere oprită. Următoarea încercare va folosi ${selectedTarget}.`
-          : `Redirecționare către ${selectedTarget} inițiată.`);
+          ? `Request stopped. Next retry will use ${selectedTarget}.`
+          : `Reroute to ${selectedTarget} initiated.`);
         setShowReroute(false);
         setSelectedTarget("");
       } else {
-        notify.error(data.error || "Eroare la redirecționare");
+        notify.error(data.error || "Failed to reroute request");
       }
     } catch {
-      notify.error("Eroare la trimiterea cererii de redirecționare");
+      notify.error("Failed to send reroute request");
     } finally {
       setRerouting(false);
     }
@@ -177,13 +177,13 @@ export default function DashboardCommandCenter() {
       });
       const data = await response.json();
       if (response.ok && data.success) {
-        notify.success("Cerere oprită cu succes");
+        notify.success("Request stopped successfully");
         setStopCandidate(null);
       } else {
-        notify.error(data.error || "Eroare la oprirea cererii");
+        notify.error(data.error || "Failed to stop request");
       }
     } catch {
-      notify.error("Eroare la trimiterea cererii de oprire");
+      notify.error("Failed to send stop request");
     } finally {
       setStopping(false);
     }

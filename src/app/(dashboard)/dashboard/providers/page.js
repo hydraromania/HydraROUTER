@@ -24,6 +24,7 @@ import {
 } from "@/shared/constants/providers";
 import { getModelsByProviderId } from "@/shared/constants/models";
 import { getErrorCode, getRelativeTime } from "@/shared/utils";
+import { getEffectiveConnectionStatus } from "@/shared/utils/connectionStatus";
 import { useNotificationStore } from "@/store/notificationStore";
 import { useHeaderSearchStore } from "@/store/headerSearchStore";
 import ModelAvailabilityBadge from "./components/ModelAvailabilityBadge";
@@ -159,15 +160,8 @@ export default function ProvidersPage() {
       (c) => c.provider === providerId && authTypes.includes(c.authType),
     );
 
-    const getEffectiveStatus = (conn) => {
-      const isCooldown = Object.entries(conn).some(
-        ([k, v]) =>
-          k.startsWith("modelLock_") && v && new Date(v).getTime() > Date.now(),
-      );
-      return conn.testStatus === "unavailable" && !isCooldown
-        ? "active"
-        : conn.testStatus;
-    };
+    const now = Date.now();
+    const getEffectiveStatus = (conn) => getEffectiveConnectionStatus(conn, now);
 
     const connected = providerConnections.filter((c) => {
       const status = getEffectiveStatus(c);
@@ -216,14 +210,18 @@ export default function ProvidersPage() {
     let connected = 0;
     let degraded = 0;
     let disabled = 0;
+    const now = Date.now();
     for (const connection of connections) {
       if (connection.isActive === false) disabled += 1;
-      else if (connection.testStatus === "active" || connection.testStatus === "success") connected += 1;
-      else if (
-        connection.testStatus === "error" ||
-        connection.testStatus === "expired" ||
-        connection.testStatus === "unavailable"
-      ) degraded += 1;
+      else {
+        const effectiveStatus = getEffectiveConnectionStatus(connection, now);
+        if (effectiveStatus === "active" || effectiveStatus === "success") connected += 1;
+        else if (
+          effectiveStatus === "error" ||
+          effectiveStatus === "expired" ||
+          effectiveStatus === "unavailable"
+        ) degraded += 1;
+      }
     }
     const knownIds = new Set([
       ...Object.keys(OAUTH_PROVIDERS),
@@ -238,10 +236,10 @@ export default function ProvidersPage() {
     const total = connections.length;
     const percent = (value) => (total > 0 ? (100 * value) / total : 0);
     return [
-      { key: "connected", label: "Connected", value: connected, percent: percent(connected), color: "success", icon: "wifi", trend: "up" },
+      { key: "connected", label: "Connected", value: connected, percent: percent(connected), color: "success", icon: "wifi", trend: "flat" },
       { key: "degraded", label: "Degraded", value: degraded, percent: percent(degraded), color: "danger", icon: "error", trend: degraded > 0 ? "down" : "flat" },
       { key: "disabled", label: "Disabled", value: disabled, percent: percent(disabled), color: "warning", icon: "do_not_disturb_on", trend: "flat" },
-      { key: "needs-setup", label: "Needs setup", value: needsSetup, percent: knownIds.size > 0 ? (100 * needsSetup) / knownIds.size : 0, color: "info", icon: "pending_actions", trend: needsSetup > 0 ? "down" : "up" },
+      { key: "needs-setup", label: "Needs setup", value: needsSetup, percent: knownIds.size > 0 ? (100 * needsSetup) / knownIds.size : 0, color: "info", icon: "pending_actions", trend: "flat" },
     ];
   }, [connections, providerNodes]);
 

@@ -134,7 +134,7 @@ export default function Sidebar({ onClose, collapsed = false, onToggleCollapse }
         {/* Logo */}
         <div className="px-4 pt-5 pb-4 flex flex-col gap-3">
           <Link href="/dashboard" title={collapsed ? APP_CONFIG.name : undefined} className={`flex items-center gap-3 group rounded-xl px-2 py-1.5 transition-colors hover:bg-slate-300/40 dark:hover:bg-white/5 ${collapsed ? "justify-center px-0" : ""}`}>
-            <div className="flex items-center justify-center size-9 rounded-[11px] bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-600 dark:from-indigo-500 dark:via-purple-500 dark:to-pink-500 shadow-[0_0_18px_rgba(99,102,241,0.2)] dark:shadow-[0_0_18px_rgba(99,102,241,0.35)] transition-transform group-hover:scale-105 duration-200">
+            <div className="flex items-center justify-center size-9 rounded-[11px] bg-primary text-white shadow-sm transition-transform group-hover:scale-105 duration-200">
               <span className="material-symbols-outlined text-white text-[20px] fill-1">hub</span>
             </div>
             {!collapsed ? <div className="flex flex-col min-w-0">

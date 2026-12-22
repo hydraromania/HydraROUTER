@@ -1,4 +1,4 @@
-import { getAdapter } from "../driver.js";
+import { getAdapter, getAdapterSync } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 
 const DEFAULT_MAX_RECORDS = 200;
@@ -60,7 +60,10 @@ let isFlushing = false;
 
 function sanitizeHeaders(headers) {
   if (!headers || typeof headers !== "object") return {};
-  const sensitiveKeys = ["authorization", "x-api-key", "cookie", "token", "api-key"];
+  const sensitiveKeys = [
+    "authorization", "proxy-authorization", "x-api-key", "cookie",
+    "set-cookie", "token", "api-key", "secret", "session", "x-auth", "password",
+  ];
   const sanitized = { ...headers };
   for (const key of Object.keys(sanitized)) {
     if (sensitiveKeys.some((s) => key.toLowerCase().includes(s))) delete sanitized[key];
@@ -85,6 +88,26 @@ function truncateField(obj, maxSize) {
   return obj || {};
 }
 
+function buildDetailRecord(item, maxJsonSize) {
+  if (!item.id) item.id = generateDetailId(item.model);
+  if (!item.timestamp) item.timestamp = new Date().toISOString();
+  if (item.request?.headers) item.request.headers = sanitizeHeaders(item.request.headers);
+  return {
+    id: item.id,
+    provider: item.provider || null,
+    model: item.model || null,
+    connectionId: item.connectionId || null,
+    timestamp: item.timestamp,
+    status: item.status || null,
+    latency: item.latency || {},
+    tokens: item.tokens || {},
+    request: truncateField(item.request, maxJsonSize),
+    providerRequest: truncateField(item.providerRequest, maxJsonSize),
+    providerResponse: truncateField(item.providerResponse, maxJsonSize),
+    response: truncateField(item.response, maxJsonSize),
+  };
+}
+
 async function flushToDatabase() {
   if (isFlushing) return;
   if (writeBuffer.length === 0) return;
@@ -98,25 +121,7 @@ async function flushToDatabase() {
 
       db.transaction(() => {
         for (const item of items) {
-          if (!item.id) item.id = generateDetailId(item.model);
-          if (!item.timestamp) item.timestamp = new Date().toISOString();
-          if (item.request?.headers) item.request.headers = sanitizeHeaders(item.request.headers);
-
-          const record = {
-            id: item.id,
-            provider: item.provider || null,
-            model: item.model || null,
-            connectionId: item.connectionId || null,
-            timestamp: item.timestamp,
-            status: item.status || null,
-            latency: item.latency || {},
-            tokens: item.tokens || {},
-            request: truncateField(item.request, config.maxJsonSize),
-            providerRequest: truncateField(item.providerRequest, config.maxJsonSize),
-            providerResponse: truncateField(item.providerResponse, config.maxJsonSize),
-            response: truncateField(item.response, config.maxJsonSize),
-          };
-
+          const record = buildDetailRecord(item, config.maxJsonSize);
           db.run(
             `INSERT INTO requestDetails(id, timestamp, provider, model, connectionId, status, data) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET timestamp = excluded.timestamp, provider = excluded.provider, model = excluded.model, connectionId = excluded.connectionId, status = excluded.status, data = excluded.data`,
             [record.id, record.timestamp, record.provider, record.model, record.connectionId, record.status, stringifyJson(record)]
@@ -208,16 +213,36 @@ const _shutdownHandler = async () => {
   if (writeBuffer.length > 0) await flushToDatabase();
 };
 
+const _syncExitHandler = () => {
+  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  if (writeBuffer.length === 0) return;
+  try {
+    // exit handlers cannot await; skip silently if DB adapter was never initialized.
+    const db = getAdapterSync();
+    const maxJsonSize = cachedConfig?.maxJsonSize || DEFAULT_MAX_JSON_SIZE;
+    const items = writeBuffer.splice(0, writeBuffer.length);
+    db.transaction(() => {
+      for (const item of items) {
+        const record = buildDetailRecord(item, maxJsonSize);
+        db.run(
+          `INSERT INTO requestDetails(id, timestamp, provider, model, connectionId, status, data) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET timestamp = excluded.timestamp, provider = excluded.provider, model = excluded.model, connectionId = excluded.connectionId, status = excluded.status, data = excluded.data`,
+          [record.id, record.timestamp, record.provider, record.model, record.connectionId, record.status, stringifyJson(record)]
+        );
+      }
+    });
+  } catch {}
+};
+
 function ensureShutdownHandler() {
   process.off("beforeExit", _shutdownHandler);
   process.off("SIGINT", _shutdownHandler);
   process.off("SIGTERM", _shutdownHandler);
-  process.off("exit", _shutdownHandler);
+  process.off("exit", _syncExitHandler);
 
   process.on("beforeExit", _shutdownHandler);
   process.on("SIGINT", _shutdownHandler);
   process.on("SIGTERM", _shutdownHandler);
-  process.on("exit", _shutdownHandler);
+  process.on("exit", _syncExitHandler);
 }
 
 ensureShutdownHandler();

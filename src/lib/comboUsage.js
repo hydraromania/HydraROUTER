@@ -22,6 +22,18 @@ function comboModelTargets(combo) {
 }
 
 export function getComboUsage(usageStats, combo) {
+  // Prefer exact comboName attribution from Schema v4 stats.byCombo (resolves B4).
+  const exact = combo?.name && usageStats?.byCombo?.[combo.name];
+  if (exact && typeof exact === "object") {
+    return {
+      requests: Number(exact.requests) || 0,
+      promptTokens: Number(exact.promptTokens) || 0,
+      completionTokens: Number(exact.completionTokens) || 0,
+      cost: Number(exact.cost) || 0,
+      lastUsed: exact.lastUsed || null,
+    };
+  }
+  // Fallback for legacy pre-v4 usage rows without comboName.
   const byModel = usageStats?.byModel;
   const targets = comboModelTargets(combo);
   if (!byModel || typeof byModel !== "object" || !targets.length) return { ...EMPTY_USAGE };

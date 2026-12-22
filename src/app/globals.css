@@ -6,9 +6,9 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Hide icon ligature text until font is ready */
-.material-symbols-outlined { opacity: 0; }
-.fonts-loaded .material-symbols-outlined { opacity: 1; transition: opacity .12s ease-out; }
+/* Avoid hiding icon text for up to 3s while the font loads */
+.material-symbols-outlined { opacity: 1; }
+.num, [data-numeric="true"] { font-variant-numeric: tabular-nums; }
 
 /* ============================================================
    HydraROUTER palette

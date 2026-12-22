@@ -20,7 +20,7 @@ import { repairRateLimitState } from "../services/rateLimitRepair.js";
 import { estimateInputTokens } from "../utils/usageTracking.js";
 import { getExecutor } from "../executors/index.js";
 import { supportsGrokCliReasoningEffort } from "../config/grokCli.js";
-import { buildRequestDetail, extractRequestConfig } from "./chatCore/requestDetail.js";
+import { buildRequestDetail, extractRequestConfig, saveUsageStats } from "./chatCore/requestDetail.js";
 import { handleForcedSSEToJson } from "./chatCore/sseToJsonHandler.js";
 import { handleNonStreamingResponse } from "./chatCore/nonStreamingHandler.js";
 import { handleStreamingResponse, buildOnStreamComplete } from "./chatCore/streamingHandler.js";
@@ -94,7 +94,7 @@ export function stripContinuityFields(body) {
   return body;
 }
 
-export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onRequestSuccess, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, headroomTimeoutMs, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, customPromptEnabled, customPrompt, sourceFormatOverride, providerThinking, providerOverrides }) {
+export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onRequestSuccess, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, comboName = null, strategy = null, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, headroomTimeoutMs, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, customPromptEnabled, customPrompt, sourceFormatOverride, providerThinking, providerOverrides }) {
   const { provider, model } = modelInfo;
   const requestStartTime = Date.now();
   // Stable per-session color so all lines of one CLI conversation share a tag
@@ -674,9 +674,17 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     });
     finishMonitoredRequest(reqId, "error", message);
     appendRequestLog({ model, provider, connectionId, status: `FAILED ${statusCode}` }).catch(() => { });
+    const errorLatencyMs = Date.now() - requestStartTime;
+    const errorType = statusCode === 429 ? "rate_limit" : (statusCode === 401 || statusCode === 403) ? "auth" : (statusCode === 408 || statusCode === 504) ? "timeout" : "upstream_error";
+    saveUsageStats({
+      provider, model, tokens: { prompt_tokens: 0, completion_tokens: 0 },
+      connectionId, apiKey, endpoint: clientRawRequest?.endpoint,
+      status: "error", statusCode, errorType, latencyMs: errorLatencyMs,
+      comboName, strategy, stream: Boolean(stream), requestId: reqId, silent: true,
+    });
     saveRequestDetail(buildRequestDetail({
       provider, model, connectionId,
-      latency: { ttft: 0, total: Date.now() - requestStartTime },
+      latency: { ttft: 0, total: errorLatencyMs },
       tokens: { prompt_tokens: 0, completion_tokens: 0 },
       request: extractRequestConfig(body, stream),
       providerRequest: finalBody || translatedBody || null,
@@ -695,7 +703,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   await rateLimitTracker.recordSuccess(rlKey, model, provider).catch(() => {});
   notePacerSuccess(provider, rlKey);
-  const sharedCtx = { provider, model, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess,  reqTag, log, requestId: reqId };
+  const sharedCtx = { provider, model, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, reqTag, log, requestId: reqId, comboName, strategy };
   const appendLog = (extra) => appendRequestLog({ model, provider, connectionId, ...extra }).catch(() => { });
   const trackDone = () => trackPendingRequest(model, provider, connectionId, false);
 

@@ -1,4 +1,5 @@
 import { ERROR_RULES, BACKOFF_CONFIG, TRANSIENT_COOLDOWN_MS } from "../config/errorConfig.js";
+import { recordCircuitFailure, recordCircuitSuccess } from "./circuitBreaker.js";
 
 /**
  * Calculate exponential backoff cooldown for rate limits (429)
@@ -204,6 +205,7 @@ export function filterAvailableAccounts(accounts, excludeId = null) {
  */
 export function resetAccountState(account) {
   if (!account) return account;
+  if (account.id) recordCircuitSuccess(account.id);
   return {
     ...account,
     rateLimitedUntil: null,
@@ -224,7 +226,8 @@ export function applyErrorState(account, status, errorText) {
   if (!account) return account;
 
   const backoffLevel = account.backoffLevel || 0;
-  const { cooldownMs, newBackoffLevel } = checkFallbackError(status, errorText, backoffLevel);
+  const { cooldownMs, newBackoffLevel, shouldFallback } = checkFallbackError(status, errorText, backoffLevel, account.provider);
+  if (account.id && shouldFallback) recordCircuitFailure(account.id);
 
   return {
     ...account,

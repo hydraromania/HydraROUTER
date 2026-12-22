@@ -7,13 +7,13 @@ const SLOW_QUEUE_PROVIDERS = new Set(["nvidia"]);
 const QUEUE_STAGE_THRESHOLD_MS = 30 * 1000;
 
 export const REQUEST_TONES = {
-  connecting: { color: "#818cf8", label: "Se conectează", icon: "cloud_sync" },
-  queued: { color: "#fbbf24", label: "În coadă", icon: "schedule" },
-  waiting: { color: "#38bdf8", label: "Se așteaptă provider", icon: "hourglass_top" },
-  thinking: { color: "#c084fc", label: "Gândire", icon: "psychology" },
-  streaming: { color: "#34d399", label: "Streaming", icon: "stream" },
-  completed: { color: "#34d399", label: "Completat", icon: "check_circle" },
-  error: { color: "#fb7185", label: "Eroare", icon: "error" },
+  connecting: { color: "var(--color-primary, #4f46e5)", label: "Connecting", icon: "cloud_sync" },
+  queued: { color: "var(--color-warning, #b45309)", label: "Queued", icon: "schedule" },
+  waiting: { color: "var(--color-info, #0369a1)", label: "Waiting on provider", icon: "hourglass_top" },
+  thinking: { color: "#7c3aed", label: "Thinking", icon: "psychology" },
+  streaming: { color: "var(--color-success, #047857)", label: "Streaming", icon: "stream" },
+  completed: { color: "var(--color-success, #047857)", label: "Completed", icon: "check_circle" },
+  error: { color: "var(--color-danger, #be123c)", label: "Error", icon: "error" },
 };
 
 export function formatCompact(value) {
@@ -40,7 +40,7 @@ export function formatClock(timestamp) {
   if (!timestamp) return "—";
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleTimeString("ro-RO", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 export function formatRequestModel(request) {
@@ -185,7 +185,19 @@ export function buildProviderHealth(providers, requests, stats, history) {
     const aggregate = stats?.byProvider?.[id] || {};
     const records = (history || []).filter((detail) => detail.provider === id);
     const successful = records.filter((detail) => !["error", "failed", "failure"].includes(String(detail.status || "").toLowerCase()));
-    const latencies = records.map((detail) => Number(detail.latency?.ttft || detail.latency?.total)).filter((value) => value > 0);
+    const ttftLatencies = records.map((detail) => Number(detail.latency?.ttft)).filter((value) => value > 0);
+    const totalLatencies = records.map((detail) => Number(detail.latency?.total)).filter((value) => value > 0);
+    const tpsValues = records
+      .map((detail) => {
+        const out = Number(detail.tokens?.completion_tokens ?? detail.tokens?.output_tokens ?? 0);
+        const totalMs = Number(detail.latency?.total ?? 0);
+        return out > 0 && totalMs > 0 ? out / (totalMs / 1000) : 0;
+      })
+      .filter((value) => value > 0);
+    const ttftP50 = percentile(ttftLatencies, 50);
+    const ttftP95 = percentile(ttftLatencies, 95);
+    const totalP50 = percentile(totalLatencies, 50);
+    const totalP95 = percentile(totalLatencies, 95);
     const lastDetail = records.reduce((latest, detail) => {
       if (!detail.timestamp) return latest;
       return !latest || new Date(detail.timestamp) > new Date(latest) ? detail.timestamp : latest;
@@ -207,8 +219,13 @@ export function buildProviderHealth(providers, requests, stats, history) {
       tokens: (aggregate.promptTokens || 0) + (aggregate.completionTokens || 0),
       cost: aggregate.cost || 0,
       successRate,
-      p50: percentile(latencies, 50),
-      p95: percentile(latencies, 95),
+      ttftP50,
+      ttftP95,
+      totalP50,
+      totalP95,
+      tpsP50: percentile(tpsValues, 50),
+      p50: ttftP50 ?? totalP50,
+      p95: ttftP95 ?? totalP95,
       lastActivity: lastDetail || recentLive?.startTime || null,
       status,
     };

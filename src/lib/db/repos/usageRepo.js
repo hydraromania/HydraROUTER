@@ -1,11 +1,24 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "events";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { getMeta, setMeta } from "../helpers/metaStore.js";
+import { upsertHourlyRollup } from "./analyticsV2Repo.js";
+
+function getApiKeyId(key) {
+  if (!key || typeof key !== "string") return "local-no-key";
+  const trimmed = key.trim();
+  if (!trimmed || trimmed === "local-no-key") return "local-no-key";
+  if (trimmed.startsWith("sha256_")) return trimmed;
+  // Deterministic non-reversible ID so raw keys never leave memory.
+  return `sha256_${createHash("sha256").update(trimmed).digest("hex").slice(0, 12)}`;
+}
 
 function maskApiKey(key) {
   if (!key || typeof key !== "string") return null;
   const trimmed = key.trim();
+  if (!trimmed || trimmed === "local-no-key") return null;
+  if (trimmed.startsWith("sha256_")) return trimmed;
   if (trimmed.length <= 12) return trimmed.charAt(0) + "***";
   // Keep the tail: keys sharing a machine-id prefix (team keys) must not collide.
   return trimmed.slice(0, 8) + "***" + trimmed.slice(-4);
@@ -80,6 +93,11 @@ function aggregateEntryToDay(day, entry) {
   day.byAccount ||= {};
   day.byApiKey ||= {};
   day.byEndpoint ||= {};
+  day.byCombo ||= {};
+
+  if (entry.comboName) {
+    addToCounter(day.byCombo, entry.comboName, { ...vals, meta: { comboName: entry.comboName, strategy: entry.strategy || null } });
+  }
 
   if (entry.provider) addToCounter(day.byProvider, entry.provider, vals);
 
@@ -87,12 +105,14 @@ function aggregateEntryToDay(day, entry) {
   addToCounter(day.byModel, modelKey, { ...vals, meta: { rawModel: entry.model, provider: entry.provider } });
 
   if (entry.connectionId) {
-    addToCounter(day.byAccount, entry.connectionId, { ...vals, meta: { rawModel: entry.model, provider: entry.provider } });
+    const accKey = `${entry.connectionId}|${entry.provider || "unknown"}|${entry.model || "unknown"}`;
+    addToCounter(day.byAccount, accKey, { ...vals, meta: { rawModel: entry.model, provider: entry.provider, connectionId: entry.connectionId } });
   }
 
   const apiKeyVal = entry.apiKey && typeof entry.apiKey === "string" ? entry.apiKey : "local-no-key";
-  const akModelKey = `${apiKeyVal}|${entry.model}|${entry.provider || "unknown"}`;
-  addToCounter(day.byApiKey, akModelKey, { ...vals, meta: { rawModel: entry.model, provider: entry.provider, apiKey: entry.apiKey || null } });
+  const apiKeyId = getApiKeyId(apiKeyVal);
+  const akModelKey = `${apiKeyId}|${entry.model}|${entry.provider || "unknown"}`;
+  addToCounter(day.byApiKey, akModelKey, { ...vals, meta: { rawModel: entry.model, provider: entry.provider, apiKeyMasked: maskApiKey(apiKeyVal), apiKeyId } });
 
   const endpoint = entry.endpoint || "Unknown";
   const epKey = `${endpoint}|${entry.model}|${entry.provider || "unknown"}`;
@@ -250,10 +270,33 @@ export async function saveRequestUsage(entry) {
     const tokens = entry.tokens || {};
     const promptTokens = tokens.prompt_tokens || tokens.input_tokens || 0;
     const completionTokens = tokens.completion_tokens || tokens.output_tokens || 0;
+    const cachedTokens = tokens.cached_tokens || tokens.cache_read_input_tokens || entry.cachedTokens || 0;
+    const cacheWriteTokens = tokens.cache_creation_input_tokens || entry.cacheWriteTokens || 0;
+    const reasoningTokens = tokens.reasoning_tokens || tokens.completion_tokens_details?.reasoning_tokens || entry.reasoningTokens || 0;
+    const apiKeyId = entry.apiKey && typeof entry.apiKey === "string"
+      ? getApiKeyId(entry.apiKey)
+      : (entry.apiKeyId || null);
+    const storedApiKey = apiKeyId && apiKeyId !== "local-no-key" ? apiKeyId : null;
+    const masked = apiKeyId && apiKeyId !== "local-no-key"
+      ? (entry.apiKeyMasked || maskApiKey(entry.apiKey))
+      : null;
+    const meta = {};
+    if (masked && masked !== apiKeyId) meta.apiKeyMasked = masked;
+    if (entry.comboName) meta.comboName = entry.comboName;
+    if (entry.strategy) meta.strategy = entry.strategy;
+
+    const status = entry.status || "ok";
+    const statusCode = entry.statusCode != null ? Number(entry.statusCode) : null;
+    const errorType = entry.errorType || null;
+    const ttftMs = entry.ttftMs != null ? Math.round(Number(entry.ttftMs)) : null;
+    const latencyMs = entry.latencyMs != null ? Math.round(Number(entry.latencyMs)) : null;
+    const attemptCount = Math.max(1, Number(entry.attemptCount) || 1);
+    const rtkSavedTokens = Number(entry.rtkSavedTokens) || 0;
+    const cacheSavedUsd = Number(entry.cacheSavedUsd) || 0;
 
     let inserted = false;
 
-    // All 3 writes (history insert, daily upsert, lifetime counter) in ONE transaction.
+    // All writes (history insert, hourly rollup, daily upsert, lifetime counter) in ONE transaction.
     // better-sqlite3 is sync → no JS yield mid-transaction → no race in same process.
     db.transaction(() => {
       const existing = db.get(
@@ -268,7 +311,7 @@ export async function saveRequestUsage(entry) {
          ORDER BY id DESC LIMIT 1`,
         [
           entry.timestamp, entry.provider || null, entry.model || null,
-          entry.connectionId || null, entry.apiKey || null,
+          entry.connectionId || null, storedApiKey,
           promptTokens, completionTokens,
         ]
       );
@@ -281,14 +324,49 @@ export async function saveRequestUsage(entry) {
       }
 
       db.run(
-        `INSERT INTO usageHistory(timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, status, tokens, meta) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO usageHistory(
+          timestamp, provider, model, connectionId, apiKey, endpoint,
+          promptTokens, completionTokens, cost, status, tokens, meta,
+          requestId, apiKeyId, apiKeyMasked, comboName, strategy, attemptCount,
+          failoverFrom, statusCode, errorType, ttftMs, latencyMs, stream,
+          cachedTokens, cacheWriteTokens, reasoningTokens, rtkSavedTokens, cacheSavedUsd, pricingSnapshot
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           entry.timestamp, entry.provider || null, entry.model || null,
-          entry.connectionId || null, entry.apiKey || null, entry.endpoint || null,
-          promptTokens, completionTokens, entry.cost || 0, entry.status || "ok",
-          stringifyJson(tokens), stringifyJson({}),
+          entry.connectionId || null, storedApiKey, entry.endpoint || null,
+          promptTokens, completionTokens, entry.cost || 0, status,
+          stringifyJson(tokens), stringifyJson(meta),
+          entry.requestId || null, storedApiKey, masked || storedApiKey,
+          entry.comboName || null, entry.strategy || null, attemptCount,
+          entry.failoverFrom || null, statusCode, errorType, ttftMs, latencyMs, entry.stream ? 1 : 0,
+          cachedTokens, cacheWriteTokens, reasoningTokens, rtkSavedTokens, cacheSavedUsd,
+          entry.pricingSnapshot ? stringifyJson(entry.pricingSnapshot) : null,
         ]
       );
+
+      upsertHourlyRollup(db, {
+        timestamp: entry.timestamp,
+        provider: entry.provider || "unknown",
+        model: entry.model || "unknown",
+        connectionId: entry.connectionId || "",
+        apiKeyId: storedApiKey || "local",
+        comboName: entry.comboName || "",
+        endpoint: entry.endpoint || "Unknown",
+        status,
+        statusCode,
+        errorType,
+        failoverFrom: entry.failoverFrom || null,
+        attemptCount,
+        promptTokens,
+        completionTokens,
+        cachedTokens,
+        reasoningTokens,
+        rtkSavedTokens,
+        cost: entry.cost || 0,
+        cacheSavedUsd,
+        ttftMs,
+        latencyMs,
+      });
 
       const dateKey = getLocalDateKey(entry.timestamp);
       const row = db.get(`SELECT data FROM usageDaily WHERE dateKey = ?`, [dateKey]);
@@ -307,7 +385,7 @@ export async function saveRequestUsage(entry) {
     });
 
     if (inserted) {
-      pushToRing(entry);
+      pushToRing({ ...entry, apiKey: storedApiKey });
       scheduleStatsEvent("update", 250);
     }
   } catch (e) {
@@ -326,13 +404,16 @@ export async function getUsageHistory(filter = {}) {
   if (filter.endDate) { conds.push("timestamp <= ?"); params.push(new Date(filter.endDate).toISOString()); }
 
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
-  const rows = db.all(`SELECT timestamp, provider, model, connectionId, apiKey, endpoint, cost, status, tokens FROM usageHistory ${where} ORDER BY id ASC`, params);
+  const rows = db.all(`SELECT timestamp, provider, model, connectionId, apiKey, endpoint, cost, status, tokens, meta FROM usageHistory ${where} ORDER BY id ASC`, params);
 
-  return rows.map((r) => ({
-    timestamp: r.timestamp, provider: r.provider, model: r.model,
-    connectionId: r.connectionId, apiKeyMasked: maskApiKey(r.apiKey), endpoint: r.endpoint,
-    cost: r.cost, status: r.status, tokens: parseJson(r.tokens, {}),
-  }));
+  return rows.map((r) => {
+    const meta = parseJson(r.meta, {}) || {};
+    return {
+      timestamp: r.timestamp, provider: r.provider, model: r.model,
+      connectionId: r.connectionId, apiKeyMasked: meta.apiKeyMasked || maskApiKey(r.apiKey), endpoint: r.endpoint,
+      cost: r.cost, status: r.status, tokens: parseJson(r.tokens, {}),
+    };
+  });
 }
 
 function loadDaysInRange(adapter, maxDays) {
@@ -369,7 +450,12 @@ export async function getUsageStats(period = "all") {
   try { allApiKeys = await getApiKeys(); } catch {}
   const apiKeyMap = {};
   for (const k of allApiKeys) {
-    if (k.key) apiKeyMap[k.key.trim()] = { name: k.name, id: k.id, createdAt: k.createdAt };
+    if (k.key) {
+      const trimmed = k.key.trim();
+      const info = { name: k.name, id: k.id, createdAt: k.createdAt, masked: maskApiKey(trimmed) };
+      apiKeyMap[trimmed] = info;
+      apiKeyMap[getApiKeyId(trimmed)] = info;
+    }
   }
 
   // recentRequests from live history (last 100 entries enough for 20 deduped)
@@ -399,7 +485,7 @@ export async function getUsageStats(period = "all") {
   const stats = {
     totalRequests: 0,
     totalPromptTokens: 0, totalCompletionTokens: 0, totalCachedTokens: 0, totalCost: 0,
-    byProvider: {}, byModel: {}, byAccount: {}, byApiKey: {}, byEndpoint: {},
+    byProvider: {}, byModel: {}, byAccount: {}, byApiKey: {}, byEndpoint: {}, byCombo: {},
     last10Minutes: [],
     pending: pendingRequests,
     activeRequests: [],
@@ -488,10 +574,11 @@ export async function getUsageStats(period = "all") {
         if (dateKey > (stats.byModel[statsKey].lastUsed || "")) stats.byModel[statsKey].lastUsed = dateKey;
       }
 
-      for (const [connId, a] of Object.entries(day.byAccount || {})) {
+      for (const [accKey, a] of Object.entries(day.byAccount || {})) {
+        const connId = a.connectionId || accKey.split("|")[0];
         const accountName = connectionMap[connId] || `Account ${connId.slice(0, 8)}...`;
-        const rawModel = a.rawModel || "";
-        const provider = a.provider || "";
+        const rawModel = a.rawModel || accKey.split("|")[2] || "";
+        const provider = a.provider || accKey.split("|")[1] || "";
         const providerDisplayName = providerNodeNameMap[provider] || provider;
         const accountKey = `${rawModel} (${provider} - ${accountName})`;
         if (!stats.byAccount[accountKey]) {
@@ -506,23 +593,24 @@ export async function getUsageStats(period = "all") {
       }
 
       for (const [akKey, ak] of Object.entries(day.byApiKey || {})) {
-        const rawModel = ak.rawModel || "";
-        const provider = ak.provider || "";
+        const rawModel = ak.rawModel || akKey.split("|")[1] || "";
+        const provider = ak.provider || akKey.split("|")[2] || "";
         const providerDisplayName = providerNodeNameMap[provider] || provider;
-        const apiKeyVal = ak.apiKey ? ak.apiKey.trim() : null;
-        const keyInfo = apiKeyVal ? apiKeyMap[apiKeyVal] : null;
-        const apiKeyMasked = maskApiKey(apiKeyVal);
-        const keyName = keyInfo?.name || (apiKeyVal ? (apiKeyMasked || apiKeyVal.slice(0, 8) + "...") : "Local (No API Key)");
-        const apiKeyKey = apiKeyMasked || "local-no-key";
-        if (!stats.byApiKey[akKey]) {
-          stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel, provider: providerDisplayName, apiKeyMasked, keyName, apiKeyKey, lastUsed: dateKey };
+        const legacyKey = ak.apiKey ? String(ak.apiKey).trim() : null;
+        const apiKeyId = ak.apiKeyId || (legacyKey ? getApiKeyId(legacyKey) : akKey.split("|")[0]);
+        const keyInfo = apiKeyMap[apiKeyId] || (legacyKey ? apiKeyMap[legacyKey] : null);
+        const apiKeyMasked = apiKeyId === "local-no-key" ? null : (keyInfo?.masked || ak.apiKeyMasked || maskApiKey(legacyKey) || apiKeyId);
+        const keyName = keyInfo?.name || ak.keyName || (apiKeyId === "local-no-key" ? "Local (No API Key)" : apiKeyMasked);
+        const safeAkKey = apiKeyId === "local-no-key" ? "local-no-key" : `${apiKeyId}|${rawModel}|${provider || "unknown"}`;
+        if (!stats.byApiKey[safeAkKey]) {
+          stats.byApiKey[safeAkKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel, provider: providerDisplayName, apiKeyMasked, keyName, apiKeyKey: apiKeyId, lastUsed: dateKey };
         }
-        stats.byApiKey[akKey].requests += ak.requests || 0;
-        stats.byApiKey[akKey].promptTokens += ak.promptTokens || 0;
-        stats.byApiKey[akKey].completionTokens += ak.completionTokens || 0;
-        stats.byApiKey[akKey].cachedTokens += ak.cachedTokens || 0;
-        stats.byApiKey[akKey].cost += ak.cost || 0;
-        if (dateKey > (stats.byApiKey[akKey].lastUsed || "")) stats.byApiKey[akKey].lastUsed = dateKey;
+        stats.byApiKey[safeAkKey].requests += ak.requests || 0;
+        stats.byApiKey[safeAkKey].promptTokens += ak.promptTokens || 0;
+        stats.byApiKey[safeAkKey].completionTokens += ak.completionTokens || 0;
+        stats.byApiKey[safeAkKey].cachedTokens += ak.cachedTokens || 0;
+        stats.byApiKey[safeAkKey].cost += ak.cost || 0;
+        if (dateKey > (stats.byApiKey[safeAkKey].lastUsed || "")) stats.byApiKey[safeAkKey].lastUsed = dateKey;
       }
 
       for (const [epKey, ep] of Object.entries(day.byEndpoint || {})) {
@@ -539,6 +627,18 @@ export async function getUsageStats(period = "all") {
         stats.byEndpoint[epKey].cachedTokens += ep.cachedTokens || 0;
         stats.byEndpoint[epKey].cost += ep.cost || 0;
         if (dateKey > (stats.byEndpoint[epKey].lastUsed || "")) stats.byEndpoint[epKey].lastUsed = dateKey;
+      }
+
+      for (const [cName, c] of Object.entries(day.byCombo || {})) {
+        if (!stats.byCombo[cName]) {
+          stats.byCombo[cName] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, comboName: cName, strategy: c.strategy || null, lastUsed: dateKey };
+        }
+        stats.byCombo[cName].requests += c.requests || 0;
+        stats.byCombo[cName].promptTokens += c.promptTokens || 0;
+        stats.byCombo[cName].completionTokens += c.completionTokens || 0;
+        stats.byCombo[cName].cachedTokens += c.cachedTokens || 0;
+        stats.byCombo[cName].cost += c.cost || 0;
+        if (dateKey > (stats.byCombo[cName].lastUsed || "")) stats.byCombo[cName].lastUsed = dateKey;
       }
     }
 
@@ -566,8 +666,9 @@ export async function getUsageStats(period = "all") {
         if (stats.byAccount[accountKey] && new Date(ts) > new Date(stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = ts;
       }
 
-      const apiKeyKey = (e.apiKey && typeof e.apiKey === "string")
-        ? `${e.apiKey}|${e.model}|${e.provider || "unknown"}`
+      const apiKeyId = getApiKeyId(e.apiKey);
+      const apiKeyKey = apiKeyId !== "local-no-key"
+        ? `${apiKeyId}|${e.model}|${e.provider || "unknown"}`
         : "local-no-key";
       if (stats.byApiKey[apiKeyKey] && new Date(ts) > new Date(stats.byApiKey[apiKeyKey].lastUsed)) stats.byApiKey[apiKeyKey].lastUsed = ts;
 
@@ -592,11 +693,11 @@ export async function getUsageStats(period = "all") {
     }
     const filtered = endCutoff
       ? db.all(
-          `SELECT timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, tokens FROM usageHistory WHERE timestamp >= ? AND timestamp < ?`,
+          `SELECT timestamp, provider, model, connectionId, apiKey, endpoint, comboName, strategy, promptTokens, completionTokens, cost, tokens FROM usageHistory WHERE timestamp >= ? AND timestamp < ?`,
           [cutoff, endCutoff]
         )
       : db.all(
-          `SELECT timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, tokens FROM usageHistory WHERE timestamp >= ?`,
+          `SELECT timestamp, provider, model, connectionId, apiKey, endpoint, comboName, strategy, promptTokens, completionTokens, cost, tokens FROM usageHistory WHERE timestamp >= ?`,
           [cutoff]
         );
 
@@ -645,16 +746,16 @@ export async function getUsageStats(period = "all") {
         if (new Date(r.timestamp) > new Date(stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = r.timestamp;
       }
 
-      if (r.apiKey && typeof r.apiKey === "string") {
-        const apiKeyVal = r.apiKey.trim();
-        const keyInfo = apiKeyMap[apiKeyVal];
-        const apiKeyMasked = maskApiKey(apiKeyVal);
-        const keyName = keyInfo?.name || apiKeyMasked || r.apiKey.slice(0, 8) + "...";
-        // Key by the FULL api key (same as the daily rollup + lastUsed overlay)
-        // — masking here collided all keys sharing a prefix into one bucket.
-        const akKey = `${r.apiKey}|${r.model}|${r.provider || "unknown"}`;
+      const apiKeyVal = r.apiKey && typeof r.apiKey === "string" ? r.apiKey.trim() : null;
+      const apiKeyId = getApiKeyId(apiKeyVal);
+      if (apiKeyId !== "local-no-key") {
+        const keyInfo = apiKeyMap[apiKeyId] || apiKeyMap[apiKeyVal];
+        const apiKeyMasked = keyInfo?.masked || maskApiKey(apiKeyVal);
+        const keyName = keyInfo?.name || apiKeyMasked || apiKeyId;
+        // Key by the apiKeyId (sha256_12) to prevent exposure of raw key
+        const akKey = `${apiKeyId}|${r.model}|${r.provider || "unknown"}`;
         if (!stats.byApiKey[akKey]) {
-          stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked, keyName, apiKeyKey: apiKeyMasked, lastUsed: r.timestamp };
+          stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked, keyName, apiKeyKey: apiKeyId, lastUsed: r.timestamp };
         }
         const ake = stats.byApiKey[akKey];
         ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
@@ -676,6 +777,15 @@ export async function getUsageStats(period = "all") {
       const epe = stats.byEndpoint[epKey];
       epe.requests++; epe.promptTokens += promptTokens; epe.completionTokens += completionTokens; epe.cachedTokens += cachedTokens; epe.cost += entryCost;
       if (new Date(r.timestamp) > new Date(epe.lastUsed)) epe.lastUsed = r.timestamp;
+
+      if (r.comboName) {
+        if (!stats.byCombo[r.comboName]) {
+          stats.byCombo[r.comboName] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, comboName: r.comboName, strategy: r.strategy || null, lastUsed: r.timestamp };
+        }
+        const ce = stats.byCombo[r.comboName];
+        ce.requests++; ce.promptTokens += promptTokens; ce.completionTokens += completionTokens; ce.cachedTokens += cachedTokens; ce.cost += entryCost;
+        if (new Date(r.timestamp) > new Date(ce.lastUsed)) ce.lastUsed = r.timestamp;
+      }
     }
   }
 

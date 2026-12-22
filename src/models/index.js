@@ -5,6 +5,7 @@ export {
   createProviderConnection,
   updateProviderConnection,
   deleteProviderConnection,
+  reorderProviderConnections,
   getProviderNodes,
   getProviderNodeById,
   createProviderNode,

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import OverviewCards from "./components/OverviewCards";
+import { ReliabilityStrip } from "./components/ReliabilityStrip";
 import UsageChart from "./components/UsageChart";
 import ProviderBarChart from "./components/ProviderBarChart";
 import TopModelsChart from "./components/TopModelsChart";
@@ -22,6 +23,7 @@ export default function UsagePageClient() {
   const [period, setPeriod] = useState("7d");
   const [selectedDate, setSelectedDate] = useState("");
   const [stats, setStats] = useState(null);
+  const [v2Summary, setV2Summary] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const activePeriod = selectedDate || period;
@@ -29,10 +31,17 @@ export default function UsagePageClient() {
   const fetchStats = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/usage/stats?period=${activePeriod}`);
+      const [res, v2Res] = await Promise.all([
+        fetch(`/api/usage/stats?period=${activePeriod}`),
+        fetch(`/api/usage/v2/summary?period=${activePeriod}`),
+      ]);
       if (res.ok) {
         const json = await res.json();
         setStats(json);
+      }
+      if (v2Res.ok) {
+        const v2Json = await v2Res.json();
+        setV2Summary(v2Json);
       }
     } catch (e) {
       console.error("Failed to load usage stats:", e);
@@ -52,7 +61,23 @@ export default function UsagePageClient() {
         title="Usage & Analytics"
         description="Historical requests, token efficiency and provider/model cost distribution"
         icon="bar_chart"
-        actions={<Button variant="outline" size="sm" icon="refresh" onClick={fetchStats} loading={loading}>Refresh</Button>}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              icon="download"
+              onClick={() => {
+                window.open(`/api/usage/v2/export?format=csv&period=${activePeriod}`, "_blank");
+              }}
+            >
+              Export CSV
+            </Button>
+            <Button variant="outline" size="sm" icon="refresh" onClick={fetchStats} loading={loading}>
+              Refresh
+            </Button>
+          </div>
+        }
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PageTabs
@@ -98,6 +123,9 @@ export default function UsagePageClient() {
           ))}
         </div>
       )}
+
+      {/* v2 Reliability & Latency Telemetry */}
+      {v2Summary && <ReliabilityStrip summary={v2Summary} />}
 
       {/* Main Chart Section */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

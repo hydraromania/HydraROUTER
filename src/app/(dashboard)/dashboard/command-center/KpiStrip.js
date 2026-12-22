@@ -31,7 +31,7 @@ export default function KpiStrip({ snapshot, stats }) {
       value: formatNumber(totals.active),
       detail: `${formatNumber(totals.keys)} routing keys`,
       icon: "sensors",
-      color: "#818cf8",
+      color: "var(--cmd-kpi-1, var(--color-primary))",
       trend: requestTrend,
     },
     {
@@ -39,7 +39,7 @@ export default function KpiStrip({ snapshot, stats }) {
       value: formatCompact(stats?.totalRequests),
       detail: `${formatNumber(totals.completed)} recently completed`,
       icon: "swap_vert",
-      color: "#38bdf8",
+      color: "var(--cmd-kpi-2, #0369a1)",
       trend: requestTrend,
     },
     {
@@ -47,21 +47,21 @@ export default function KpiStrip({ snapshot, stats }) {
       value: formatCompact(stats?.totalCachedTokens),
       detail: `${cachedPercent.toFixed(1)}% of input`,
       icon: "bolt",
-      color: "#fbbf24",
+      color: "var(--cmd-kpi-3, #b45309)",
     },
     {
       label: "Output tokens",
       value: formatCompact(stats?.totalCompletionTokens),
       detail: `${formatCompact(stats?.totalPromptTokens)} input tokens`,
       icon: "south_east",
-      color: "#34d399",
+      color: "var(--cmd-kpi-4, #047857)",
     },
     {
       label: "Estimated cost",
       value: formatCost(stats?.totalCost),
       detail: "Calculated from usage",
       icon: "payments",
-      color: "#fb7185",
+      color: "var(--cmd-kpi-5, #be123c)",
     },
   ];
 

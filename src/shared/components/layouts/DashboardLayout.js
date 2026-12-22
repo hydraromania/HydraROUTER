@@ -6,6 +6,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { useNotificationStore } from "@/store/notificationStore";
 import Sidebar from "../Sidebar";
 import Header from "../Header";
+import GlobalCommandPalette from "../GlobalCommandPalette";
 
 function getToastStyle(type) {
   if (type === "success") {
@@ -35,6 +36,26 @@ function getToastStyle(type) {
 export default function DashboardLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Persist sidebar collapsed state & support Cmd/Ctrl+B toggle
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("hydra.sidebarCollapsed") === "1") setSidebarCollapsed(true);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem("hydra.sidebarCollapsed", sidebarCollapsed ? "1" : "0"); } catch {}
+  }, [sidebarCollapsed]);
+  useEffect(() => {
+    const onKey = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setSidebarCollapsed((cur) => !cur);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   const pathname = usePathname();
   const reduceMotion = useReducedMotion();
   const drawerRef = useRef(null);
@@ -71,12 +92,7 @@ export default function DashboardLayout({ children }) {
 
   return (
     <div className="dashboard-shell flex h-screen w-full overflow-hidden bg-bg">
-      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
-        <div className="mesh-bg opacity-30 dark:opacity-20" />
-        <div className="absolute left-[12%] top-[-8rem] size-72 rounded-full bg-indigo-500/[0.07] blur-[110px]" />
-        <div className="absolute bottom-[-12rem] right-[4%] size-96 rounded-full bg-cyan-400/[0.035] blur-[130px]" />
-      </div>
-
+      <GlobalCommandPalette />
       <div className="fixed top-4 right-4 z-[80] flex w-[min(92vw,380px)] flex-col gap-2" aria-live="polite" aria-atomic="false">
         <AnimatePresence>
           {notifications.map((n) => {
@@ -150,22 +166,17 @@ export default function DashboardLayout({ children }) {
 
       {/* Main content */}
       <main id="main-content" tabIndex={-1} className="flex flex-col flex-1 h-full min-w-0 relative transition-colors duration-300 isolate outline-none">
-        {/* Faint grid background */}
-        <div className="landing-grid absolute inset-0 pointer-events-none -z-10" aria-hidden="true" />
-        <Header key={pathname} onMenuClick={() => setSidebarOpen(true)} />
+        <Header onMenuClick={() => setSidebarOpen(true)} />
         <div className={`flex-1 overflow-y-auto custom-scrollbar ${pathname === "/dashboard/basic-chat" ? "" : "p-4 sm:p-6 lg:p-8"} ${pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : ""}`}>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={pathname}
-              initial={{ opacity: 0, y: reduceMotion ? 0 : 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: reduceMotion ? 0 : -6 }}
-              transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className={`dashboard-content ${pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full flex flex-col" : "mx-auto max-w-[1600px]"}`}
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={pathname}
+            initial={{ opacity: reduceMotion ? 1 : 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: reduceMotion ? 0 : 0.1, ease: "easeOut" }}
+            className={`dashboard-content ${pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full flex flex-col" : "mx-auto max-w-[1600px]"}`}
+          >
+            {children}
+          </motion.div>
         </div>
       </main>
     </div>

@@ -296,9 +296,33 @@ export async function deleteProviderConnectionsByProvider(providerId) {
   return before?.n || 0;
 }
 
-export async function reorderProviderConnections(providerId) {
+export async function reorderProviderConnections(providerId, orderedIds = null) {
   const db = await getAdapter();
-  db.transaction(() => reorderInTx(db, providerId));
+  db.transaction(() => {
+    if (Array.isArray(orderedIds) && orderedIds.length > 0) {
+      const seen = new Set();
+      let p = 1;
+      for (const id of orderedIds) {
+        if (typeof id === "string" && id && !seen.has(id)) {
+          seen.add(id);
+          const res = db.run(
+            `UPDATE providerConnections SET priority = ? WHERE id = ? AND provider = ?`,
+            [p, id, providerId]
+          );
+          if (res?.changes) p++;
+        }
+      }
+      const rest = db
+        .all(`SELECT id, priority, updatedAt FROM providerConnections WHERE provider = ?`, [providerId])
+        .filter((r) => !seen.has(r.id))
+        .sort((a, b) => (a.priority || 0) - (b.priority || 0) || new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+      for (const r of rest) {
+        db.run(`UPDATE providerConnections SET priority = ? WHERE id = ?`, [p++, r.id]);
+      }
+      return;
+    }
+    reorderInTx(db, providerId);
+  });
 }
 
 export async function cleanupProviderConnections() {

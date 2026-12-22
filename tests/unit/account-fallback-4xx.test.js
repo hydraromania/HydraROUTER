@@ -4,7 +4,7 @@
 // the first error. A 400 "maximum context length" from one session therefore
 // looked like the same failure in unrelated sessions.
 import { describe, expect, it } from "vitest";
-import { checkFallbackError } from "../../open-sse/services/accountFallback.js";
+import { applyErrorState, checkFallbackError } from "../../open-sse/services/accountFallback.js";
 
 describe("checkFallbackError — request-scoped vs account-scoped failures", () => {
   it("does not cool the account down for a 400 caused by the request", () => {
@@ -55,5 +55,16 @@ describe("checkFallbackError — request-scoped vs account-scoped failures", () 
 
     expect(result.shouldFallback).toBe(true);
     expect(result.cooldownMs).toBeGreaterThan(0);
+  });
+
+  it("passes account.provider through applyErrorState so provider-scoped rules match (B6)", () => {
+    const before = Date.now();
+    const updated = applyErrorState(
+      { id: "acc-1", provider: "codex", backoffLevel: 0 },
+      400,
+      "The model is not supported when using Codex with a ChatGPT account",
+    );
+    const cooldownMs = new Date(updated.rateLimitedUntil).getTime() - before;
+    expect(cooldownMs).toBeGreaterThanOrEqual(29 * 60 * 1000);
   });
 });

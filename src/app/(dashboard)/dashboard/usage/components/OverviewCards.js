@@ -29,9 +29,10 @@ export default function OverviewCards({ stats }) {
       <StatTileCard
         label="Cached Tokens"
         value={fmt(stats.totalCachedTokens)}
+        hint={`${cachedPct.toFixed(1)}% cache hit rate`}
         icon="bolt"
         chipIcon="saved_search"
-        color="warning"
+        color="success"
       />
       <StatTileCard
         label="Output Tokens"
@@ -40,16 +41,25 @@ export default function OverviewCards({ stats }) {
         chipIcon="south_east"
         color="success"
       />
-      <StatProgressCard
-        label="Est. Cost"
-        value={`~${fmtCost(stats.totalCost)}`}
-        percent={stats.totalRequestCap > 0
-          ? (100 * stats.totalCost) / stats.totalRequestCap
-          : cachedPct}
-        trend="up"
-        color="danger"
-        icon="payments"
-      />
+      {stats.totalRequestCap > 0 ? (
+        <StatProgressCard
+          label="Est. Cost"
+          value={`~${fmtCost(stats.totalCost)}`}
+          percent={(100 * stats.totalCost) / stats.totalRequestCap}
+          trend={stats.totalCost >= stats.totalRequestCap ? "up" : "flat"}
+          color={stats.totalCost >= stats.totalRequestCap ? "danger" : stats.totalCost >= stats.totalRequestCap * 0.8 ? "warning" : "info"}
+          icon="payments"
+        />
+      ) : (
+        <StatTileCard
+          label="Est. Cost"
+          value={`~${fmtCost(stats.totalCost)}`}
+          hint="No budget cap set"
+          icon="payments"
+          chipIcon="payments"
+          color="primary"
+        />
+      )}
     </div>
   );
 }

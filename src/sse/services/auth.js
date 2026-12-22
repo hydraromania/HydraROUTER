@@ -4,12 +4,27 @@ import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLock
 import { rateLimitTracker } from "open-sse/services/rateLimitTracker.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { isGoogleFamilyProvider } from "open-sse/config/modelRateLimits.js";
+import { canExecute as canExecuteCircuit } from "open-sse/services/circuitBreaker.js";
+import {
+  isModelAllowedForConnection,
+  selectByStrategy,
+  recordConnectionUse,
+} from "open-sse/services/selectionStrategies.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
 import { getAntigravityQuotaCache, getAntigravityModelQuota } from "./antigravityQuota.js";
 import * as log from "../utils/logger.js";
 
-// Mutex to prevent race conditions during account selection
-let selectionMutex = Promise.resolve();
+// Per-provider selection mutex to avoid blocking unrelated providers.
+const providerMutexes = new Map();
+
+function withProviderMutex(providerId, fn) {
+  const key = providerId || "__default__";
+  const prev = providerMutexes.get(key) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => { release = resolve; });
+  providerMutexes.set(key, prev.then(() => next));
+  return prev.then(() => fn()).finally(() => release());
+}
 
 const GITHUB_MONTHLY_USAGE_LIMIT = "you've reached your additional usage limit for your plan";
 
@@ -70,13 +85,15 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
   const preferredConnectionId = options?.preferredConnectionId || null;
   const pinnedOnly = options?.pinPreferredConnection === true && !!preferredConnectionId;
   const requestedModel = options?.requestedModel || model;
-  // Acquire mutex to prevent race conditions
-  const currentMutex = selectionMutex;
+  // Acquire per-provider mutex so unrelated providers never block each other.
+  const providerKey = resolveProviderId(provider) || provider || "__default__";
+  const prevMutex = providerMutexes.get(providerKey) || Promise.resolve();
   let resolveMutex;
-  selectionMutex = new Promise(resolve => { resolveMutex = resolve; });
+  const nextMutex = new Promise(resolve => { resolveMutex = resolve; });
+  providerMutexes.set(providerKey, prevMutex.then(() => nextMutex));
 
   try {
-    await currentMutex;
+    await prevMutex;
 
     // Resolve alias to provider ID (e.g., "kc" -> "kilocode")
     const providerId = resolveProviderId(provider);
@@ -122,12 +139,15 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     const isAntigravity = providerId === "antigravity";
     const antigravityQuotaCache = isAntigravity && model ? getAntigravityQuotaCache() : null;
 
-    // Filter out model-locked, excluded, and Antigravity quota-exhausted connections.
+    // Filter out model-locked, circuit-open, excluded, disabled-model, and Antigravity quota-exhausted connections.
     const candidateConnections = connections.filter(c => {
       if (excludeSet.has(c.id)) return false;
       if (isModelLockActive(c, model)) return false;
-      const enabled = c.providerSpecificData?.enabledModels;
-      if (providerId === "codex" && Array.isArray(enabled) && enabled.length && requestedModel && !enabled.includes(requestedModel)) return false;
+      if (!canExecuteCircuit(c.id)) return false;
+      if (!isModelAllowedForConnection({
+        enabledModels: c.providerSpecificData?.enabledModels,
+        disabledModels: c.providerSpecificData?.disabledModels,
+      }, requestedModel)) return false;
       // Antigravity: skip if live quota exhausted for this model
       if (isAntigravity && model && antigravityQuotaCache) {
         const connQuotas = antigravityQuotaCache.get(c.id);
@@ -250,10 +270,29 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
           consecutiveUseCount: 1
         });
       }
+    } else if (["weighted-rr", "least-used", "lowest-latency-ewma", "quota-aware", "cost-aware"].includes(strategy)) {
+      const normalizedCandidates = availableConnections.map((c) => ({
+        ...c,
+        weight: c.weight ?? c.providerSpecificData?.weight ?? 10,
+        costTier: c.costTier ?? c.providerSpecificData?.costTier ?? "subscription",
+      }));
+      connection = selectByStrategy(normalizedCandidates, strategy, {
+        provider: providerId,
+        model: requestedModel || model || "*",
+        stream: options?.stream !== false,
+        quotaRemainingFn: (c, m) => {
+          if (isAntigravity && m && antigravityQuotaCache) {
+            const q = getAntigravityModelQuota(antigravityQuotaCache.get(c.id), m);
+            if (q?.remainingPercentage != null) return q.remainingPercentage;
+          }
+          return c.providerSpecificData?.quotaRemainingPct ?? 100;
+        },
+      }) || availableConnections[0];
     } else {
       // Default: fill-first (already sorted by priority in getProviderConnections)
       connection = availableConnections[0];
     }
+    if (connection?.id) recordConnectionUse(connection.id);
 
     const resolvedProxy = await resolveConnectionProxyConfig(connection.providerSpecificData || {});
 

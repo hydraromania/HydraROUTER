@@ -77,6 +77,23 @@ export {
   saveRequestDetail, getRequestDetails, getRequestDetailById, getDistinctProviders,
 } from "./repos/requestDetailsRepo.js";
 
+// Analytics v2 & Schema v4
+export {
+  upsertHourlyRollup, getUsageSummaryV2, getUsageTimeseriesV2,
+  getUsageBreakdownV2, getUsageHeatmapV2, exportUsageRowsV2, sanitizeCsvCell,
+  listBudgets, upsertBudget, deleteBudget, getBudgetUtilization,
+} from "./repos/analyticsV2Repo.js";
+
+// Normalized model locks
+export {
+  upsertModelLock, getActiveModelLocks, deleteModelLock, cleanupExpiredModelLocks,
+} from "./repos/modelLocksRepo.js";
+
+// Provider health checks history
+export {
+  recordHealthCheck, getHealthChecks, getUptimeSummary,
+} from "./repos/healthChecksRepo.js";
+
 // Export/import full DB
 export async function exportDb() {
   const db = await getAdapter();

@@ -114,13 +114,20 @@ export function formatDoneLine({ usage, latency }) {
   return `DONE ${latency?.total ?? 0}ms${ttftStr} · ${inStr} · OUT ${outTok}`;
 }
 
-export function saveUsageStats({ provider, model, tokens, connectionId, apiKey, endpoint, label = "USAGE", silent = false }) {
-  if (!tokens || typeof tokens !== "object") return;
+export function saveUsageStats({
+  provider, model, tokens, connectionId, apiKey, endpoint, status = "ok",
+  comboName = null, strategy = null, statusCode = null, errorType = null,
+  ttftMs = null, latencyMs = null, attemptCount = 1, failoverFrom = null,
+  stream = false, requestId = null, label = "USAGE", silent = false,
+}) {
+  const isError = (status && status !== "ok" && status !== "success") || (Number(statusCode) >= 400);
+  const safeTokens = tokens && typeof tokens === "object" ? tokens : null;
+  if (!safeTokens && !isError) return;
 
-  const inTokens = tokens.input_tokens ?? tokens.prompt_tokens ?? 0;
-  const outTokens = tokens.output_tokens ?? tokens.completion_tokens ?? 0;
+  const inTokens = safeTokens?.input_tokens ?? safeTokens?.prompt_tokens ?? 0;
+  const outTokens = safeTokens?.output_tokens ?? safeTokens?.completion_tokens ?? 0;
 
-  if (inTokens === 0 && outTokens === 0) return;
+  if (inTokens === 0 && outTokens === 0 && !isError) return;
 
   if (!silent) {
     const time = new Date().toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -130,9 +137,9 @@ export function saveUsageStats({ provider, model, tokens, connectionId, apiKey, 
 
   // Canonicalize to one storage convention (prompt_tokens cache-inclusive) so
   // cached/cache-creation tokens survive to cost calc + stats. See canonicalizeUsage.
-  const normalized = canonicalizeUsage(tokens) || {
-    prompt_tokens: tokens.prompt_tokens ?? tokens.input_tokens ?? 0,
-    completion_tokens: tokens.completion_tokens ?? tokens.output_tokens ?? 0
+  const normalized = (safeTokens && canonicalizeUsage(safeTokens)) || {
+    prompt_tokens: inTokens,
+    completion_tokens: outTokens
   };
 
   saveRequestUsage({
@@ -142,6 +149,17 @@ export function saveUsageStats({ provider, model, tokens, connectionId, apiKey, 
     timestamp: new Date().toISOString(),
     connectionId: connectionId || undefined,
     apiKey: apiKey || undefined,
-    endpoint: endpoint || null
+    endpoint: endpoint || null,
+    status,
+    comboName: comboName || null,
+    strategy: strategy || null,
+    statusCode: statusCode != null ? Number(statusCode) : null,
+    errorType: errorType || null,
+    ttftMs: ttftMs != null ? Number(ttftMs) : null,
+    latencyMs: latencyMs != null ? Number(latencyMs) : null,
+    attemptCount: Math.max(1, Number(attemptCount) || 1),
+    failoverFrom: failoverFrom || null,
+    stream: Boolean(stream),
+    requestId: requestId || null,
   }).catch(() => {});
 }

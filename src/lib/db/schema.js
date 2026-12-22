@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -125,13 +125,114 @@ export const TABLES = {
       status: "TEXT",
       tokens: "TEXT",
       meta: "TEXT",
+      // Schema v4 analytics columns (additive)
+      requestId: "TEXT",
+      apiKeyId: "TEXT",
+      apiKeyMasked: "TEXT",
+      comboName: "TEXT",
+      strategy: "TEXT",
+      attemptCount: "INTEGER DEFAULT 1",
+      failoverFrom: "TEXT",
+      statusCode: "INTEGER",
+      errorType: "TEXT",
+      ttftMs: "INTEGER",
+      latencyMs: "INTEGER",
+      stream: "INTEGER DEFAULT 0",
+      cachedTokens: "INTEGER DEFAULT 0",
+      cacheWriteTokens: "INTEGER DEFAULT 0",
+      reasoningTokens: "INTEGER DEFAULT 0",
+      rtkSavedTokens: "INTEGER DEFAULT 0",
+      cacheSavedUsd: "REAL DEFAULT 0",
+      pricingSnapshot: "TEXT",
     },
     indexes: [
       "CREATE INDEX IF NOT EXISTS idx_uh_ts ON usageHistory(timestamp DESC)",
       "CREATE INDEX IF NOT EXISTS idx_uh_provider ON usageHistory(provider)",
       "CREATE INDEX IF NOT EXISTS idx_uh_model ON usageHistory(model)",
       "CREATE INDEX IF NOT EXISTS idx_uh_conn ON usageHistory(connectionId)",
+      "CREATE INDEX IF NOT EXISTS idx_uh_ts_provider ON usageHistory(timestamp DESC, provider)",
+      "CREATE INDEX IF NOT EXISTS idx_uh_combo ON usageHistory(comboName, timestamp DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_uh_status ON usageHistory(statusCode, timestamp DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_uh_apikey_id ON usageHistory(apiKeyId, timestamp DESC)",
     ],
+  },
+  usageRollupHourly: {
+    columns: {
+      bucketStart: "TEXT NOT NULL",
+      provider: "TEXT NOT NULL",
+      model: "TEXT NOT NULL",
+      connectionId: "TEXT NOT NULL DEFAULT ''",
+      apiKeyId: "TEXT NOT NULL DEFAULT 'local'",
+      comboName: "TEXT NOT NULL DEFAULT ''",
+      endpoint: "TEXT NOT NULL DEFAULT 'Unknown'",
+      requests: "INTEGER NOT NULL DEFAULT 0",
+      errorCount: "INTEGER NOT NULL DEFAULT 0",
+      rateLimit429Count: "INTEGER NOT NULL DEFAULT 0",
+      failoverCount: "INTEGER NOT NULL DEFAULT 0",
+      emptyStreamCount: "INTEGER NOT NULL DEFAULT 0",
+      promptTokens: "INTEGER NOT NULL DEFAULT 0",
+      completionTokens: "INTEGER NOT NULL DEFAULT 0",
+      cachedTokens: "INTEGER NOT NULL DEFAULT 0",
+      reasoningTokens: "INTEGER NOT NULL DEFAULT 0",
+      rtkSavedTokens: "INTEGER NOT NULL DEFAULT 0",
+      costUsd: "REAL NOT NULL DEFAULT 0",
+      cacheSavedUsd: "REAL NOT NULL DEFAULT 0",
+      ttftSumMs: "INTEGER NOT NULL DEFAULT 0",
+      ttftCount: "INTEGER NOT NULL DEFAULT 0",
+      latencySumMs: "INTEGER NOT NULL DEFAULT 0",
+      latencyCount: "INTEGER NOT NULL DEFAULT 0",
+      latencyBuckets: "TEXT",
+    },
+    primaryKey: "PRIMARY KEY (bucketStart, provider, model, connectionId, apiKeyId, comboName, endpoint)",
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_urh_bucket ON usageRollupHourly(bucketStart DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_urh_provider ON usageRollupHourly(provider, bucketStart DESC)",
+    ],
+  },
+  connectionModelLocks: {
+    columns: {
+      connectionId: "TEXT NOT NULL",
+      model: "TEXT NOT NULL",
+      lockedUntil: "TEXT NOT NULL",
+      statusCode: "INTEGER",
+      errorType: "TEXT",
+      reason: "TEXT",
+      updatedAt: "TEXT NOT NULL",
+    },
+    primaryKey: "PRIMARY KEY (connectionId, model)",
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_cml_until ON connectionModelLocks(lockedUntil)",
+    ],
+  },
+  providerHealthChecks: {
+    columns: {
+      id: "INTEGER PRIMARY KEY AUTOINCREMENT",
+      connectionId: "TEXT NOT NULL",
+      provider: "TEXT NOT NULL",
+      model: "TEXT",
+      valid: "INTEGER NOT NULL",
+      statusCode: "INTEGER",
+      latencyMs: "INTEGER",
+      errorType: "TEXT",
+      errorMessage: "TEXT",
+      checkedAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_phc_conn_ts ON providerHealthChecks(connectionId, checkedAt DESC)",
+    ],
+  },
+  budgets: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      scopeType: "TEXT NOT NULL",
+      scopeId: "TEXT NOT NULL",
+      period: "TEXT NOT NULL",
+      limitUsd: "REAL NOT NULL",
+      warnPct: "INTEGER NOT NULL DEFAULT 80",
+      action: "TEXT NOT NULL DEFAULT 'warn'",
+      enabled: "INTEGER NOT NULL DEFAULT 1",
+      updatedAt: "TEXT NOT NULL",
+    },
   },
   usageDaily: {
     columns: {

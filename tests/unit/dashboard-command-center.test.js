@@ -87,14 +87,18 @@ describe("dashboard command center model", () => {
       },
     };
     const history = [
-      { provider: "anthropic", status: "success", latency: { ttft: 100 }, timestamp: "2026-01-01T00:00:00Z" },
-      { provider: "anthropic", status: "success", latency: { ttft: 200 }, timestamp: "2026-01-01T00:01:00Z" },
-      { provider: "anthropic", status: "error", latency: { ttft: 300 }, timestamp: "2026-01-01T00:02:00Z" },
+      { provider: "anthropic", status: "success", latency: { ttft: 100, total: 1000 }, timestamp: "2026-01-01T00:00:00Z" },
+      { provider: "anthropic", status: "success", latency: { ttft: 200, total: 2000 }, timestamp: "2026-01-01T00:01:00Z" },
+      { provider: "anthropic", status: "error", latency: { ttft: 300, total: 3000 }, timestamp: "2026-01-01T00:02:00Z" },
     ];
     const health = buildProviderHealth([], requests, stats, history);
     const anthropic = health.find((provider) => provider.provider === "anthropic");
 
     expect(anthropic.successRate).toBeCloseTo(66.67, 1);
+    expect(anthropic.ttftP50).toBe(200);
+    expect(anthropic.ttftP95).toBe(300);
+    expect(anthropic.totalP50).toBe(2000);
+    expect(anthropic.totalP95).toBe(3000);
     expect(anthropic.p50).toBe(200);
     expect(anthropic.p95).toBe(300);
     expect(anthropic.status).toBe("active");

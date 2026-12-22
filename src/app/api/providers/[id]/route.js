@@ -92,7 +92,18 @@ export async function PUT(request, { params }) {
       testStatus,
       lastError,
       lastErrorAt,
-      providerSpecificData
+      providerSpecificData,
+      weight,
+      maxConcurrency,
+      tags,
+      costTier,
+      budgetDailyUsd,
+      budgetMonthlyUsd,
+      budgetAction,
+      notes,
+      planExpiresAt,
+      enabledModels,
+      disabledModels,
     } = body;
 
     const existing = await getProviderConnectionById(id);
@@ -121,7 +132,23 @@ export async function PUT(request, { params }) {
     if (lastError !== undefined) updateData.lastError = lastError;
     if (lastErrorAt !== undefined) updateData.lastErrorAt = lastErrorAt;
 
+    // Universal per-connection governance fields (stored in providerSpecificData)
+    const governancePatch = {};
+    if (weight !== undefined) governancePatch.weight = Math.max(1, Math.min(100, Math.round(Number(weight) || 10)));
+    if (maxConcurrency !== undefined) governancePatch.maxConcurrency = Math.max(0, Math.round(Number(maxConcurrency) || 0));
+    if (Array.isArray(tags)) governancePatch.tags = tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 20);
+    if (["free", "subscription", "metered"].includes(costTier)) governancePatch.costTier = costTier;
+    if (budgetDailyUsd !== undefined) governancePatch.budgetDailyUsd = budgetDailyUsd === null || budgetDailyUsd === "" ? null : Math.max(0, Number(budgetDailyUsd) || 0);
+    if (budgetMonthlyUsd !== undefined) governancePatch.budgetMonthlyUsd = budgetMonthlyUsd === null || budgetMonthlyUsd === "" ? null : Math.max(0, Number(budgetMonthlyUsd) || 0);
+    if (["warn", "skip", "block"].includes(budgetAction)) governancePatch.budgetAction = budgetAction;
+    if (notes !== undefined) governancePatch.notes = String(notes || "").slice(0, 1000);
+    if (planExpiresAt !== undefined) governancePatch.planExpiresAt = planExpiresAt || null;
+    if (Array.isArray(enabledModels)) governancePatch.enabledModels = enabledModels.map((m) => String(m).trim()).filter(Boolean);
+    if (Array.isArray(disabledModels)) governancePatch.disabledModels = disabledModels.map((m) => String(m).trim()).filter(Boolean);
+    const hasGovernance = Object.keys(governancePatch).length > 0;
+
     if (
+      hasGovernance ||
       shouldMergeProviderSpecificData(
         existing.providerSpecificData,
         providerSpecificData,
@@ -129,7 +156,7 @@ export async function PUT(request, { params }) {
         proxyPoolResult.hasProxyPoolField
       )
     ) {
-      const incomingProviderSpecificData = { ...(providerSpecificData || {}) };
+      const incomingProviderSpecificData = { ...(providerSpecificData || {}), ...governancePatch };
       const isAwsCredential = usesAwsCredentialForm(existing.provider);
       // The edit form cannot read the stored token back. An empty password field means
       // keep the saved credential; null explicitly removes it.
