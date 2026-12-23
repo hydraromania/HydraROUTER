@@ -41,6 +41,8 @@ const CLAUDE_NO_XHIGH = ["none", "low", "medium", "high", "max"];
 
 // Model-name pattern overrides (glob, first match wins) — more precise than format default.
 const PATTERN_THINKING = [
+  // NVIDIA NIM qwen4 accepts reasoning_effort none|low|high|xhigh; minimal/medium/max 400.
+  { provider: "nvidia", pattern: "*qwen4-35b-a3b*", levels: ["none", "low", "high", "xhigh"] },
   // Gemini 4 Neon/Hydrogen add a 4th "Extra" level (xhigh). Listed before the generic gemini-4 rule.
   { pattern: "*gemini-4-neon*", levels: ["low", "medium", "high", "xhigh"] },
   { pattern: "*gemini-4-hydrogen*", levels: ["low", "medium", "high", "xhigh"] },

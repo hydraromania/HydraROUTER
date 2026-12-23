@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
+import { USAGE_ENDPOINT_FALLBACK } from "open-sse/config/usageConstants.js";
 
 // Keep providers without serviceKinds (default LLM) or with "llm" in serviceKinds
 function isLLMProvider(id) {
@@ -120,7 +121,7 @@ function getGroupKey(item, keyField) {
     case "rawModel": return item.rawModel || "Unknown Model";
     case "accountName": return item.accountName || `Account ${item.connectionId?.slice(0, 8)}...` || "Unknown Account";
     case "keyName": return item.apiKeyMasked ? `${item.keyName} (${item.apiKeyMasked})` : item.keyName || "Unknown Key";
-    case "endpoint": return item.endpoint || "Unknown Endpoint";
+    case "endpoint": return item.endpoint || USAGE_ENDPOINT_FALLBACK;
     default: return item[keyField] || "Unknown";
   }
 }

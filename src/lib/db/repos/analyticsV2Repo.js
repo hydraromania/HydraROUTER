@@ -7,6 +7,7 @@ import {
   mergeHistograms,
   percentileFromHistogram,
 } from "open-sse/services/latencyHistogram.js";
+import { USAGE_ENDPOINT_FALLBACK } from "open-sse/config/usageConstants.js";
 
 const PERIOD_MS = {
   "24h": 86400000,
@@ -71,7 +72,7 @@ export function upsertHourlyRollup(db, entry) {
   const connectionId = entry.connectionId || "";
   const apiKeyId = entry.apiKeyId || "local";
   const comboName = entry.comboName || "";
-  const endpoint = entry.endpoint || "Unknown";
+  const endpoint = entry.endpoint || USAGE_ENDPOINT_FALLBACK;
 
   const statusCode = Number(entry.statusCode) || 0;
   const isError = entry.status && entry.status !== "ok" && entry.status !== "success" || statusCode >= 400;

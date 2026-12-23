@@ -169,10 +169,18 @@ function toLevel(cfg) {
   return null;
 }
 
-function normalizeOpenAILevel(level, supportedLevels) {
+function normalizeOpenAILevel(level, supportedLevels, { clampDown = false } = {}) {
+  const declared = Array.isArray(supportedLevels) ? supportedLevels : null;
+  if (declared?.length) {
+    if (declared.includes(level)) return level;
+    // Levels are declared low→high. A level the model does not accept falls back
+    // to the highest permitted one; "none" on an always-on model clamps down to
+    // the lowest rung instead. ("thinking" is zai's binary switch, not a rung.)
+    const rungs = declared.filter((l) => l && l !== "none" && l !== "thinking");
+    if (rungs.length) return clampDown ? rungs[0] : rungs[rungs.length - 1];
+  }
   if (level !== "max" && level !== "ultra") return level;
-  if (supportedLevels?.includes(level)) return level;
-  if (level === "ultra" && supportedLevels?.includes("max")) return "max";
+  if (level === "ultra" && declared?.includes("max")) return "max";
   return "xhigh";
 }
 
@@ -267,12 +275,13 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "")
   const canDisable = caps.thinkingCanDisable !== false;
   // Model cannot disable thinking → clamp "none" to minimal effort instead.
   const eff = none && !canDisable ? { mode: "level", level: "minimal" } : cfg;
+  const clampDown = none && !canDisable;
 
   switch (fmt) {
     case "openai": {
       if (none && canDisable) { body.reasoning_effort = "none"; break; }
       const level = toLevel(eff);
-      if (level) body.reasoning_effort = normalizeOpenAILevel(level, supportedLevels);
+      if (level) body.reasoning_effort = normalizeOpenAILevel(level, supportedLevels, { clampDown });
       break;
     }
     case "openai-responses": {
@@ -285,7 +294,7 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "")
         const current = body.reasoning && typeof body.reasoning === "object" && !Array.isArray(body.reasoning)
           ? body.reasoning
           : {};
-        body.reasoning = { ...current, effort: normalizeOpenAILevel(level, supportedLevels) };
+        body.reasoning = { ...current, effort: normalizeOpenAILevel(level, supportedLevels, { clampDown }) };
         if (!body.reasoning.summary) body.reasoning.summary = "auto";
       }
       delete body.reasoning_effort;

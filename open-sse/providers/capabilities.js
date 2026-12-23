@@ -174,9 +174,8 @@ export const MODEL_CAPABILITIES = {
   // PROVIDER_CAPABILITIES["opencode-go"] override for the paid glm-5.3-flash id;
   // the zai shape stays correct for z.ai's own lines (glm / glm-cn). codebuddy-cn
   // is unaffected — it already resolves glm-5.3-flash to the openai shape.
-  // Known gap, shared with the paid sibling: an intent that carries no level
-  // (Claude adaptive thinking, reasoning_effort "auto") still emits literal
-  // "auto" from the generic openai branch, which this service rejects.
+  // (Claude adaptive thinking, reasoning_effort "auto") now maps to the highest
+  // permitted reasoning_effort instead of emitting literal "auto".
   "glm-5.3-flash-free": { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 128000 },
 
   // DeepSeek's first V4 model with image input; text limits match V4-Flash.
@@ -256,6 +255,10 @@ export const PROVIDER_CAPABILITIES = {
   // catalog overlay, so they are not overlaid from models.dev). Verify against
   // live https://build.nvidia.com docs before production use.
   "nvidia": {
+    // NVIDIA NIM rejects Qwen's DashScope `enable_thinking`/`thinking_budget` params
+    // with 422 "input rejected by content safety screening" (live probe). It takes
+    // the OpenAI reasoning_effort wire instead: none|low|high|xhigh only.
+    "qwen/qwen4-35b-a3b": { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
     "minimaxai/minimax-m3.1-flash": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 512000, maxOutput: 131072 },
     "nvidia/nemotron-3.5-super-vl-120b-a12b": { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 131072 },
     "nvidia/nemotron-3-ultra-550b-a55b": { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },

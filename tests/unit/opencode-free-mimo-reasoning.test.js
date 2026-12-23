@@ -104,13 +104,13 @@ describe("oc/mimo-v2.6-flash-free reasoning levels", () => {
     }
   });
 
-  it("drops adaptive \"auto\" instead of shipping a value the lane 400s on", () => {
+  it("maps adaptive \"auto\" to the highest permitted level instead of shipping a value the lane 400s on", () => {
     const body = { model: MODEL, messages: [{ role: "user", content: "hi" }], thinking: { type: "adaptive" } };
     const translated = translateRequest(FORMATS.OPENAI, FORMATS.OPENAI, MODEL, body, true, {}, PROVIDER);
-    expect(translated.reasoning_effort).toBe("auto");
+    expect(translated.reasoning_effort).toBe("max");
 
     const out = new OpenCodeExecutor().transformRequest(MODEL, translated, true, { connectionId: "oc-mimo-auto-test" });
-    expect(out.reasoning_effort).toBeUndefined();
+    expect(out.reasoning_effort).toBe("max");
 
     // A named level still rides through untouched.
     const kept = translateRequest(

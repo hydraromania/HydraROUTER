@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "events";
+import { USAGE_ENDPOINT_FALLBACK } from "open-sse/config/usageConstants.js";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { getMeta, setMeta } from "../helpers/metaStore.js";
@@ -114,7 +115,7 @@ function aggregateEntryToDay(day, entry) {
   const akModelKey = `${apiKeyId}|${entry.model}|${entry.provider || "unknown"}`;
   addToCounter(day.byApiKey, akModelKey, { ...vals, meta: { rawModel: entry.model, provider: entry.provider, apiKeyMasked: maskApiKey(apiKeyVal), apiKeyId } });
 
-  const endpoint = entry.endpoint || "Unknown";
+  const endpoint = entry.endpoint || USAGE_ENDPOINT_FALLBACK;
   const epKey = `${endpoint}|${entry.model}|${entry.provider || "unknown"}`;
   addToCounter(day.byEndpoint, epKey, { ...vals, meta: { endpoint, rawModel: entry.model, provider: entry.provider } });
 }
@@ -265,6 +266,9 @@ export async function saveRequestUsage(entry) {
     const db = await getAdapter();
 
     if (!entry.timestamp) entry.timestamp = new Date().toISOString();
+    // The request source cannot always be determined (tests, internal dashboard
+    // chat, calls without a known endpoint) — record INTERN instead of null.
+    if (!entry.endpoint) entry.endpoint = USAGE_ENDPOINT_FALLBACK;
     entry.cost = await calculateCost(entry.provider, entry.model, entry.tokens);
 
     const tokens = entry.tokens || {};
@@ -351,7 +355,7 @@ export async function saveRequestUsage(entry) {
         connectionId: entry.connectionId || "",
         apiKeyId: storedApiKey || "local",
         comboName: entry.comboName || "",
-        endpoint: entry.endpoint || "Unknown",
+        endpoint: entry.endpoint || USAGE_ENDPOINT_FALLBACK,
         status,
         statusCode,
         errorType,
@@ -410,7 +414,7 @@ export async function getUsageHistory(filter = {}) {
     const meta = parseJson(r.meta, {}) || {};
     return {
       timestamp: r.timestamp, provider: r.provider, model: r.model,
-      connectionId: r.connectionId, apiKeyMasked: meta.apiKeyMasked || maskApiKey(r.apiKey), endpoint: r.endpoint,
+      connectionId: r.connectionId, apiKeyMasked: meta.apiKeyMasked || maskApiKey(r.apiKey), endpoint: r.endpoint || USAGE_ENDPOINT_FALLBACK,
       cost: r.cost, status: r.status, tokens: parseJson(r.tokens, {}),
     };
   });
@@ -614,7 +618,9 @@ export async function getUsageStats(period = "all") {
       }
 
       for (const [epKey, ep] of Object.entries(day.byEndpoint || {})) {
-        const endpoint = ep.endpoint || epKey.split("|")[0] || "Unknown";
+        const storedEndpoint = ep.endpoint || epKey.split("|")[0];
+        // Legacy daily rows baked the old "Unknown" fallback — treat it as INTERN.
+        const endpoint = !storedEndpoint || storedEndpoint === "Unknown" ? USAGE_ENDPOINT_FALLBACK : storedEndpoint;
         const rawModel = ep.rawModel || "";
         const provider = ep.provider || "";
         const providerDisplayName = providerNodeNameMap[provider] || provider;
@@ -672,7 +678,7 @@ export async function getUsageStats(period = "all") {
         : "local-no-key";
       if (stats.byApiKey[apiKeyKey] && new Date(ts) > new Date(stats.byApiKey[apiKeyKey].lastUsed)) stats.byApiKey[apiKeyKey].lastUsed = ts;
 
-      const endpoint = e.endpoint || "Unknown";
+      const endpoint = e.endpoint || USAGE_ENDPOINT_FALLBACK;
       const endpointKey = `${endpoint}|${e.model}|${e.provider || "unknown"}`;
       if (stats.byEndpoint[endpointKey] && new Date(ts) > new Date(stats.byEndpoint[endpointKey].lastUsed)) stats.byEndpoint[endpointKey].lastUsed = ts;
     }
@@ -769,7 +775,7 @@ export async function getUsageStats(period = "all") {
         if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
       }
 
-      const endpoint = r.endpoint || "Unknown";
+      const endpoint = r.endpoint || USAGE_ENDPOINT_FALLBACK;
       const epKey = `${endpoint}|${r.model}|${r.provider || "unknown"}`;
       if (!stats.byEndpoint[epKey]) {
         stats.byEndpoint[epKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, endpoint, rawModel: r.model, provider: providerDisplayName, lastUsed: r.timestamp };
