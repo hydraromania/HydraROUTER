@@ -85,6 +85,16 @@ Result: Never stop coding, minimal cost + 20-40% token savings via RTK
 
 ---
 
+## 📊 Usage & Analytics
+
+<div align="center">
+  <img src="./images/usage-analytics-overview.jpg" alt="HydraROUTER Usage & Analytics - 7 Days Overview" width="800"/>
+  <br/><br/>
+  <img src="./images/usage-analytics-details.jpg" alt="HydraROUTER Usage & Analytics - Top Models & By Provider" width="800"/>
+</div>
+
+---
+
 ## ⚡ Quick Start
 
 **1. Install globally:**
