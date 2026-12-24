@@ -4,6 +4,18 @@ import PropTypes from "prop-types";
 import Badge from "./Badge";
 
 const STATUS_MAP = {
+  ok: { variant: "success", label: "OK" },
+  success: { variant: "success", label: "Success" },
+  completed: { variant: "success", label: "Completed" },
+  final: { variant: "success", label: "Final" },
+  done: { variant: "success", label: "Done" },
+  finished: { variant: "success", label: "Finished" },
+  pending: { variant: "warning", label: "Pending" },
+  queued: { variant: "warning", label: "Queued" },
+  waiting: { variant: "warning", label: "Waiting" },
+  connecting: { variant: "info", label: "Connecting" },
+  thinking: { variant: "info", label: "Thinking" },
+  streaming: { variant: "success", label: "Streaming" },
   ready: { variant: "success", label: "Ready" },
   active: { variant: "success", label: "Active" },
   connected: { variant: "success", label: "Connected" },

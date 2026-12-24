@@ -919,6 +919,86 @@ function formatLogDate(date = new Date()) {
 // No-op: request log is now derived from usageHistory table on read.
 export async function appendRequestLog() {}
 
+export async function getRequestLogs({ page = 1, pageSize = 50 } = {}) {
+  const safeSize = Math.min(200, Math.max(1, Number(pageSize) || 50));
+  const fallback = { logs: [], pagination: { page: 1, pageSize: safeSize, totalItems: 0, totalPages: 0, hasNext: false, hasPrev: false } };
+  try {
+    const db = await getAdapter();
+    const totalRow = db.get(`SELECT COUNT(*) AS c FROM usageHistory`);
+    const totalItems = totalRow?.c || 0;
+    const totalPages = Math.ceil(totalItems / safeSize);
+    const currentPage = totalPages ? Math.min(Math.max(1, Number(page) || 1), totalPages) : 1;
+    const rows = db.all(
+      `SELECT id, timestamp, provider, model, connectionId, endpoint, promptTokens, completionTokens,
+              cachedTokens, reasoningTokens, cost, status, statusCode, errorType, ttftMs, latencyMs,
+              comboName, strategy, attemptCount, failoverFrom, stream, tokens, apiKeyId, apiKeyMasked, meta
+       FROM usageHistory ORDER BY id DESC LIMIT ? OFFSET ?`,
+      [safeSize, (currentPage - 1) * safeSize]
+    );
+
+    const connMap = {};
+    try {
+      const { getProviderConnections } = await import("./connectionsRepo.js");
+      const connections = await getProviderConnections();
+      for (const c of connections) connMap[c.id] = c.name || c.email || "";
+    } catch {}
+
+    const apiKeyMap = {};
+    try {
+      const { getApiKeys } = await import("./apiKeysRepo.js");
+      const keys = await getApiKeys();
+      for (const k of keys) if (k?.key) apiKeyMap[getApiKeyId(k.key.trim())] = k.name || k.id;
+    } catch {}
+
+    const logs = rows.map((r) => {
+      const meta = parseJson(r.meta, {}) || {};
+      const tk = parseJson(r.tokens, {}) || {};
+      const keyId = r.apiKeyId || null;
+      return {
+        id: String(r.id),
+        timestamp: r.timestamp,
+        provider: r.provider || "unknown",
+        model: r.model || "unknown",
+        connectionId: r.connectionId || null,
+        account: connMap[r.connectionId] || (r.connectionId ? `Account ${r.connectionId.slice(0, 8)}...` : "—"),
+        apiKeyName: apiKeyMap[keyId] || null,
+        apiKeyMasked: r.apiKeyMasked || meta.apiKeyMasked || null,
+        endpoint: r.endpoint || USAGE_ENDPOINT_FALLBACK,
+        promptTokens: r.promptTokens ?? tk.prompt_tokens ?? tk.input_tokens ?? 0,
+        completionTokens: r.completionTokens ?? tk.completion_tokens ?? tk.output_tokens ?? 0,
+        cachedTokens: r.cachedTokens ?? tk.cached_tokens ?? tk.cache_read_input_tokens ?? 0,
+        reasoningTokens: r.reasoningTokens ?? tk.reasoning_tokens ?? 0,
+        cost: r.cost ?? 0,
+        status: r.status || "ok",
+        statusCode: r.statusCode ?? null,
+        errorType: r.errorType || null,
+        ttftMs: r.ttftMs ?? null,
+        latencyMs: r.latencyMs ?? null,
+        comboName: r.comboName || null,
+        strategy: r.strategy || null,
+        attemptCount: r.attemptCount || 1,
+        failoverFrom: r.failoverFrom || null,
+        stream: !!r.stream,
+      };
+    });
+
+    return {
+      logs,
+      pagination: {
+        page: currentPage,
+        pageSize: safeSize,
+        totalItems,
+        totalPages,
+        hasNext: currentPage < totalPages,
+        hasPrev: currentPage > 1,
+      },
+    };
+  } catch (e) {
+    console.error("[usageRepo] getRecentLogs failed:", e.message);
+    return fallback;
+  }
+}
+
 export async function getRecentLogs(limit = 200) {
   try {
     const db = await getAdapter();
