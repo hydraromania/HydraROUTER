@@ -9,7 +9,7 @@ import {
   pickOidcEmail,
   verifyOidcIdToken,
 } from "@/lib/auth/oidc";
-import { setDashboardAuthCookie } from "@/lib/auth/dashboardSession";
+import { setDashboardAuthCookie, timingSafeStringEqual } from "@/lib/auth/dashboardSession";
 
 function clearOidcCookies(cookieStore) {
   cookieStore.delete("oidc_state");
@@ -35,7 +35,7 @@ export async function GET(request) {
   const storedNonce = cookieStore.get("oidc_nonce")?.value;
   const codeVerifier = cookieStore.get("oidc_code_verifier")?.value;
 
-  if (!storedState || !storedNonce || !codeVerifier || storedState !== state) {
+  if (!storedState || !storedNonce || !codeVerifier || !timingSafeStringEqual(storedState, state)) {
     clearOidcCookies(cookieStore);
     return NextResponse.redirect(new URL("/login?error=oidc_invalid_state", getPublicOrigin(request)));
   }
@@ -81,7 +81,8 @@ export async function GET(request) {
 
     return NextResponse.redirect(new URL("/dashboard", getPublicOrigin(request)));
   } catch (error) {
+    console.error("[auth/oidc] callback failed:", error?.message || error);
     clearOidcCookies(cookieStore);
-    return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(error.message || "oidc_callback_failed")}`, getPublicOrigin(request)));
+    return NextResponse.redirect(new URL("/login?error=oidc_callback_failed", getPublicOrigin(request)));
   }
 }

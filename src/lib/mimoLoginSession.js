@@ -13,8 +13,17 @@
  *      sts -> Set-Cookie serviceToken -> me (200 JSON = logged in).
  *   5. passToken/userId/cUserId read from the jar -> stored on the connection.
  *
- * Edge-safe: no Node-only APIs (used from both middleware and API routes).
+ * Signed cookie: the payload is HMAC-SHA256'd with a secret persisted under
+ * DATA_DIR (shared by every Next bundle in this process — proxy and route
+ * handlers do not share module memory), so a client cannot forge a session
+ * (e.g. inject an arbitrary egress proxyUrl). Decoding rejects anything
+ * unsigned or tampered with.
  */
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { DATA_DIR } from "./dataDir.js";
 
 const ACCOUNT_HOST = "account.xiaomi.com";
 export const SESSION_COOKIE = "9r_mimo_login";
@@ -109,28 +118,98 @@ function b64urlDecode(s) {
   return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 }
 
+// --- signing secret -------------------------------------------------------
+// Persisted under DATA_DIR so every bundle (proxy middleware + route handlers,
+// which do NOT share module memory) derives the same HMAC key. MIMO_SESSION_SECRET
+// overrides it when set.
+let cachedSigningSecret = null;
+function getSigningSecret() {
+  if (cachedSigningSecret) return cachedSigningSecret;
+  if (process.env.MIMO_SESSION_SECRET) {
+    cachedSigningSecret = process.env.MIMO_SESSION_SECRET;
+    return cachedSigningSecret;
+  }
+  const file = path.join(DATA_DIR, "mimo-session-secret");
+  try {
+    const existing = fs.readFileSync(file, "utf8").trim();
+    if (existing) {
+      cachedSigningSecret = existing;
+      return cachedSigningSecret;
+    }
+  } catch {}
+  cachedSigningSecret = crypto.randomBytes(32).toString("hex");
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(file, cachedSigningSecret, { mode: 0o600 });
+  } catch (e) {
+    // Unwritable DATA_DIR: fall back to a per-bundle secret. Cross-bundle
+    // verification will fail closed (login must be restarted), never open.
+    console.warn("[mimo-login] could not persist signing secret:", e?.message || e);
+  }
+  return cachedSigningSecret;
+}
+
+function signPayload(b64Payload) {
+  return crypto.createHmac("sha256", getSigningSecret()).update(`v3.${b64Payload}`).digest("base64url");
+}
+
+function verifySignature(b64Payload, signature) {
+  if (typeof signature !== "string" || !signature) return false;
+  const expected = Buffer.from(signPayload(b64Payload), "utf8");
+  const actual = Buffer.from(signature, "utf8");
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+// Egress proxy allowlist: loopback proxies (the start route only ever probes
+// local ports) or a URL explicitly configured via env. Anything else — a
+// forged cookie pointing the server at an attacker proxy (SSRF) — is dropped.
+const LOOPBACK_PROXY_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+function sanitizeProxyUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const value = raw.trim();
+  const envAllowed = [
+    process.env.MIMO_LOGIN_PROXY,
+    process.env.HTTP_PROXY, process.env.http_proxy,
+    process.env.HTTPS_PROXY, process.env.https_proxy,
+    process.env.ALL_PROXY, process.env.all_proxy,
+  ].filter(Boolean);
+  if (envAllowed.includes(value)) return value;
+  try {
+    const u = new URL(value);
+    if (!["http:", "https:", "socks5:", "socks4:", "socks:"].includes(u.protocol)) return null;
+    const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return LOOPBACK_PROXY_HOSTS.has(host) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export function encodeSessionCookie(sess) {
   const entries = [...sess.jar.values()].map((c) => [c.name, c.value, c.domain, c.path]);
-  const base = { s: sess.state, r: sess.region, t: sess.createdAt, p: sess.proxyUrl || "" };
+  const base = { s: sess.state, r: sess.region, t: sess.createdAt, p: sanitizeProxyUrl(sess.proxyUrl) || "" };
   let payload = JSON.stringify({ ...base, j: entries });
   if (payload.length > COOKIE_JSON_BUDGET) {
     // Cookie budget: drop everything but identity/session essentials.
     payload = JSON.stringify({ ...base, j: entries.filter(([name]) => KEEP_ON_OVERFLOW.test(name)) });
   }
-  return `v2.${b64urlEncode(payload)}`;
+  const body = b64urlEncode(payload);
+  return `v3.${body}.${signPayload(body)}`;
 }
 
 export function decodeSessionCookie(value) {
   if (!value) return null;
+  // v3 only: v1/v2 cookies were unsigned and are rejected outright (the login
+  // session TTL is 15 minutes, so legitimate flows simply restart).
+  if (!value.startsWith("v3.")) return null;
+  const rest = value.slice(3);
+  const dot = rest.indexOf(".");
+  if (dot <= 0) return null;
+  const body = rest.slice(0, dot);
+  const signature = rest.slice(dot + 1);
+  if (!verifySignature(body, signature)) return null;
   let payload;
   try {
-    if (value.startsWith("v2.")) {
-      payload = JSON.parse(b64urlDecode(value.slice(3)));
-    } else if (value.startsWith("v1.")) {
-      payload = JSON.parse(decodeURIComponent(value.slice(3))); // legacy
-    } else {
-      return null;
-    }
+    payload = JSON.parse(b64urlDecode(body));
   } catch {
     return null;
   }
@@ -139,13 +218,14 @@ export function decodeSessionCookie(value) {
   const jar = new Map();
   for (const raw of payload.j || []) {
     if (!Array.isArray(raw) || raw.length < 4) continue;
-    const [name, val, domain, path] = raw;
-    jar.set(`${name}|${domain}|${path}`, { name, value: val, domain, path });
+    const [name, val, domain, cookiePath] = raw;
+    if (typeof name !== "string" || typeof val !== "string" || typeof domain !== "string" || typeof cookiePath !== "string") continue;
+    jar.set(`${name}|${domain}|${cookiePath}`, { name, value: val, domain, path: cookiePath });
   }
   return {
     state: payload.s,
     region: payload.r in MIMO_BASES ? payload.r : DEFAULT_REGION,
-    proxyUrl: typeof payload.p === "string" && payload.p ? payload.p : null,
+    proxyUrl: sanitizeProxyUrl(payload.p),
     jar,
     status: "pending",
     createdAt: payload.t,
@@ -176,7 +256,7 @@ export function attachSessionCookie(response, sess) {
   const headers = new Headers(response.headers);
   headers.append(
     "Set-Cookie",
-    `${SESSION_COOKIE}=${encodeSessionCookie(sess)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+    `${SESSION_COOKIE}=${encodeSessionCookie(sess)}; Path=/; HttpOnly; SameSite=Lax;${process.env.AUTH_COOKIE_SECURE === "true" ? " Secure;" : ""} Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
   );
   return new Response(response.body, {
     status: response.status,

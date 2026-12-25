@@ -21,10 +21,13 @@ export default function ChangelogModal({ isOpen, onClose }) {
         return res.text();
       }),
       import("marked"),
+      import("dompurify"),
     ])
-      .then(([md, { marked }]) => {
+      .then(([md, { marked }, dompurify]) => {
         marked.setOptions({ gfm: true, breaks: true });
-        setHtml(marked.parse(md));
+        // Remote markdown is untrusted — sanitize before dangerouslySetInnerHTML
+        // (same pattern as BasicChatPageClient).
+        setHtml(dompurify.default.sanitize(marked.parse(md)));
       })
       .catch((err) => setError(err.message || "Failed to load"))
       .finally(() => setLoading(false));

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { getSettings } from "@/lib/localDb";
+import { hasTrustedPeerHeaders } from "./trustedPeer.js";
 
 export const OIDC_COOKIE_NAMES = {
   state: "oidc_state",
@@ -29,8 +30,12 @@ export function getPublicOrigin(request) {
     return trimTrailingSlashes(configuredBaseUrl);
   }
 
-  const forwardedProto = request?.headers?.get?.("x-forwarded-proto") || "";
-  const forwardedHost = request?.headers?.get?.("x-forwarded-host") || "";
+  // Forwarded headers are attacker-controlled unless stamped by
+  // custom-server.js from a loopback reverse proxy (trusted peer proof)
+  // or the operator explicitly opts in with TRUST_PROXY=true.
+  const trustForwarded = hasTrustedPeerHeaders(request) || process.env.TRUST_PROXY === "true";
+  const forwardedProto = trustForwarded ? request?.headers?.get?.("x-forwarded-proto") || "" : "";
+  const forwardedHost = trustForwarded ? request?.headers?.get?.("x-forwarded-host") || "" : "";
   const host = forwardedHost || request?.headers?.get?.("host") || "";
   if (host) {
     const protocol = (forwardedProto || new URL(request.url).protocol || "http:").replace(/:$/, "");

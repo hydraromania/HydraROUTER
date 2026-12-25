@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { request as httpRequest } from "node:http";
 import { beginSession, encodeSessionCookie, rewriteMimoBases, absorbSetCookies as absorbResponseCookies, originOf, loginUpstreamFetch, SESSION_COOKIE } from "@/lib/mimoLoginSession";
+import { shouldUseSecureCookie } from "@/lib/auth/dashboardSession";
 
 /**
  * POST /api/oauth/xiaomi-mimo/login/start
@@ -129,6 +130,7 @@ export async function POST(request) {
     res.cookies.set(SESSION_COOKIE, encodeSessionCookie(sess), {
       path: "/",
       httpOnly: true,
+      secure: shouldUseSecureCookie(request),
       sameSite: "lax",
       maxAge: 15 * 60,
     });

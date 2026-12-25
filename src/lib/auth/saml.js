@@ -1,5 +1,6 @@
 import { SAML } from "@node-saml/node-saml";
 import { getSettings } from "../db/repos/settingsRepo.js";
+import { hasTrustedPeerHeaders } from "./trustedPeer.js";
 
 /**
  * Formats a raw Base64 string or unformatted X.509 certificate into standard PEM format.
@@ -72,8 +73,12 @@ export function getSamlBaseUrl(request, settings) {
   }
 
   if (request) {
-    const forwardedProto = request?.headers?.get?.("x-forwarded-proto") || "";
-    const forwardedHost = request?.headers?.get?.("x-forwarded-host") || "";
+    // Forwarded headers are attacker-controlled unless stamped by
+    // custom-server.js from a loopback reverse proxy (trusted peer proof)
+    // or an operator explicitly opts in with TRUST_PROXY=true.
+    const trustForwarded = hasTrustedPeerHeaders(request) || process.env.TRUST_PROXY === "true";
+    const forwardedProto = trustForwarded ? request?.headers?.get?.("x-forwarded-proto") || "" : "";
+    const forwardedHost = trustForwarded ? request?.headers?.get?.("x-forwarded-host") || "" : "";
     const host = forwardedHost || request?.headers?.get?.("host") || "";
     if (host) {
       const protocol = (forwardedProto || new URL(request.url).protocol || "http:").replace(/:$/, "");
@@ -90,16 +95,23 @@ export function getSamlBaseUrl(request, settings) {
 export function createSamlInstance(settings, origin) {
   const cert = formatX509Certificate(settings?.samlCert || "") || DUMMY_FALLBACK_CERT;
   const callbackUrl = `${origin}/api/auth/saml/acs`;
+  const issuer = settings?.samlIssuer || "urn:HydraROUTER:sp";
   return new SAML({
     entryPoint: settings?.samlEntryPoint || "https://example.com/sso",
-    issuer: settings?.samlIssuer || "urn:HydraROUTER:sp",
+    issuer,
+    // Assertions must name this SP as audience — rejects assertions minted
+    // for a different service (confused-deputy / cross-service replay).
+    audience: issuer,
     idpCert: cert,
     cert: cert,
     callbackUrl: callbackUrl,
     acceptedClockSkewMs: 60000,
     wantAssertionsSigned: true,
+    // "always" would consult a per-instance in-memory request cache that a
+    // fresh ACS instance cannot have; validateSamlResponse therefore enforces
+    // InResponseTo against the httpOnly saml_state cookie instead (mandatory).
     validateInResponseTo: "never",
-    requestIdExpirationMs: 28800000, // 8 hours
+    requestIdExpirationMs: 10 * 60 * 1000, // aligned with the saml_state cookie TTL
   });
 }
 
@@ -145,15 +157,17 @@ export async function validateSamlResponse(request, body, expectedRequestId, set
     throw new Error("Missing SAMLResponse parameter in assertion POST body");
   }
 
-  // Parse response XML to inspect InResponseTo for replay protection
-  if (expectedRequestId) {
-    const xml = Buffer.from(rawSamlResponse, "base64").toString("utf8");
-    const match = xml.match(/InResponseTo=["']([^"']+)["']/i);
-    const inResponseTo = match ? match[1] : null;
-
-    if (!inResponseTo || inResponseTo !== expectedRequestId) {
-      throw new Error(`InResponseTo mismatch: expected ${expectedRequestId}, received ${inResponseTo || "none"}`);
-    }
+  // Replay protection: the saml_state cookie (request ID issued by /start) is
+  // MANDATORY. Without it, a captured SAMLResponse could be replayed forever;
+  // previously the check was skipped whenever the cookie was absent.
+  if (!expectedRequestId) {
+    throw new Error("Missing SAML request state (saml_state cookie) — possible replay attempt");
+  }
+  const xml = Buffer.from(rawSamlResponse, "base64").toString("utf8");
+  const match = xml.match(/InResponseTo=["']([^"']+)["']/i);
+  const inResponseTo = match ? match[1] : null;
+  if (!inResponseTo || inResponseTo !== expectedRequestId) {
+    throw new Error("InResponseTo mismatch");
   }
 
   const result = await samlInstance.validatePostResponseAsync({ SAMLResponse: rawSamlResponse });

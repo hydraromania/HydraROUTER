@@ -67,6 +67,14 @@ http.createServer = (...args) => {
     delete req.headers["x-forwarded-for"];
     delete req.headers["x-9r-via-proxy"];
     delete req.headers["x-9r-peer-token"];
+    // Forwarded host/proto drive OIDC/SAML redirect origins downstream.
+    // Preserve them only from a loopback reverse proxy; a direct client can
+    // otherwise poison callback origins (host-header injection).
+    if (!isLoopbackProxy) {
+      delete req.headers["x-forwarded-host"];
+      delete req.headers["x-forwarded-proto"];
+      delete req.headers["x-real-ip"];
+    }
     req.headers["x-9r-real-ip"] = ip;
     req.headers["x-9r-peer-token"] = PEER_TOKEN;
     if (viaProxy) req.headers["x-9r-via-proxy"] = "1";

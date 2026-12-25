@@ -5,12 +5,29 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { DATA_DIR } from "@/lib/dataDir";
 import { getSettings } from "@/lib/localDb";
+import { timingSafeStringEqual } from "./timingSafe.js";
 
 const DEFAULT_PASSWORD = "123456";
 const SESSION_MAX_AGE_SEC = 24 * 60 * 60;
+// Well-known placeholders from .env.example / docs — never acceptable as a signing key.
+const WEAK_JWT_SECRETS = new Set([
+  "change-me-to-a-long-random-secret",
+  "change-me",
+  "changeme",
+  "secret",
+  "jwt-secret",
+]);
+
+function isWeakJwtSecret(value) {
+  return !value || value.length < 32 || WEAK_JWT_SECRETS.has(value.trim().toLowerCase());
+}
 
 function loadJwtSecret() {
-  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  const envSecret = process.env.JWT_SECRET;
+  if (envSecret && !isWeakJwtSecret(envSecret)) return envSecret;
+  if (envSecret) {
+    console.warn("[auth] JWT_SECRET is weak/placeholder — ignoring it and using the persisted DATA_DIR secret. Set a random JWT_SECRET of 32+ characters to pin your own.");
+  }
   const file = path.join(DATA_DIR, "jwt-secret");
   try {
     return fs.readFileSync(file, "utf8").trim();
@@ -31,18 +48,22 @@ export function shouldUseSecureCookie(request) {
 }
 
 export async function createDashboardAuthToken(claims = {}) {
-  return new SignJWT({ authenticated: true, ...claims })
+  // `authenticated` is forced last so callers can never mint a token that
+  // downgrades/marks itself differently via claims.
+  return new SignJWT({ ...claims, authenticated: true })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("24h")
     .sign(SECRET);
 }
 
+const JWT_VERIFY_OPTIONS = { algorithms: ["HS256"] };
+
 export async function verifyDashboardAuthToken(token) {
   if (!token) return false;
   try {
-    await jwtVerify(token, SECRET);
-    return true;
+    const { payload } = await jwtVerify(token, SECRET, JWT_VERIFY_OPTIONS);
+    return payload.authenticated === true;
   } catch {
     return false;
   }
@@ -51,8 +72,8 @@ export async function verifyDashboardAuthToken(token) {
 export async function getDashboardAuthSession(token) {
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, SECRET);
-    return payload;
+    const { payload } = await jwtVerify(token, SECRET, JWT_VERIFY_OPTIONS);
+    return payload.authenticated === true ? payload : null;
   } catch {
     return null;
   }
@@ -80,5 +101,14 @@ export async function verifyDashboardPassword(password) {
   const storedHash = settings?.password;
   if (storedHash) return bcrypt.compare(password, storedHash);
   const initialPassword = process.env.INITIAL_PASSWORD || DEFAULT_PASSWORD;
-  return password === initialPassword;
+  return timingSafeStringEqual(password, initialPassword);
 }
+
+// Initial/default password used before a hash exists (fresh install). Exported
+// so password-change flows compare against the same env-derived value instead
+// of a hard-coded literal.
+export function getInitialPassword() {
+  return process.env.INITIAL_PASSWORD || DEFAULT_PASSWORD;
+}
+
+export { timingSafeStringEqual };

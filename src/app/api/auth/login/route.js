@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSettings } from "@/lib/localDb";
-import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
-import { setDashboardAuthCookie } from "@/lib/auth/dashboardSession";
+import { setDashboardAuthCookie, verifyDashboardPassword } from "@/lib/auth/dashboardSession";
 import { isOidcConfigured } from "@/lib/auth/oidc";
 import { isSamlConfigured } from "@/lib/auth/saml.js";
 import { checkLock, recordFail, recordSuccess, getClientIp } from "@/lib/auth/loginLimiter";
@@ -50,14 +49,9 @@ export async function POST(request) {
       }
     }
 
-    let isValid = false;
-    if (storedHash) {
-      isValid = await bcrypt.compare(password, storedHash);
-    } else {
-      // Use env var or default
-      const initialPassword = process.env.INITIAL_PASSWORD || "123456";
-      isValid = password === initialPassword;
-    }
+    // bcrypt hash when set, otherwise the env-derived initial password
+    // compared in constant time (verifyDashboardPassword handles both).
+    const isValid = await verifyDashboardPassword(password);
 
     if (isValid) {
       recordSuccess(ip);
@@ -106,6 +100,7 @@ export async function POST(request) {
       { status: 401 }
     );
   } catch (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[auth/login] failed:", error?.message || error);
+    return NextResponse.json({ error: "Login failed. Please try again." }, { status: 500 });
   }
 }

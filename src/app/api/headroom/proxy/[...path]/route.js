@@ -91,7 +91,8 @@ async function proxy(request, { params }) {
 
     return new NextResponse(response.body, { status: response.status, headers });
   } catch (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[headroom/proxy] failed:", error?.message || error);
+    return NextResponse.json({ error: "Headroom proxy request failed" }, { status: 500 });
   }
 }
 

@@ -61,9 +61,8 @@ export async function POST(request) {
 
     return NextResponse.redirect(new URL("/dashboard", origin));
   } catch (error) {
+    console.error("[auth/saml] ACS validation failed:", error?.message || error);
     recordFail(ip);
-    return NextResponse.redirect(
-      new URL(`/login?error=${encodeURIComponent(error.message || "saml_acs_failed")}`, origin)
-    );
+    return NextResponse.redirect(new URL("/login?error=saml_acs_failed", origin));
   }
 }
