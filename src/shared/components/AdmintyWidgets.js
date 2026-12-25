@@ -124,14 +124,26 @@ export function StatTileCard({
   icon,
   chipIcon,
   className,
+  trend,
 }) {
   const t = TINTS[color] || TINTS.primary;
+  const trendColor = trend?.value > 0 ? "text-success" : trend?.value < 0 ? "text-danger" : "text-text-muted";
+  const trendIcon = trend?.value > 0 ? "arrow_upward" : trend?.value < 0 ? "arrow_downward" : "trending_flat";
+
   return (
     <div className={cn("metric-card group", `metric-card-${color}`, className)}>
       <div className="metric-card-topline" aria-hidden="true" />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <span className="metric-card-label">{label}</span>
+          <div className="flex items-center gap-2 overflow-hidden">
+            <span className="metric-card-label">{label}</span>
+            {trend && (
+              <span className={cn("flex items-center gap-0.5 text-[10px] font-bold", trendColor)}>
+                <span className="material-symbols-outlined text-[12px]">{trendIcon}</span>
+                {Math.abs(trend.value).toFixed(1)}%
+              </span>
+            )}
+          </div>
           <div className="metric-card-value">{value}</div>
         </div>
         <div className={cn("metric-card-icon", t.tintIcon)}>

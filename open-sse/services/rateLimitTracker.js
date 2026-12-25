@@ -1,5 +1,5 @@
 import { getModelRateLimits, getRpdResetTime, setModelLimitOverrides, isGoogleFamilyProvider } from "../config/modelRateLimits.js";
-import { QUOTA_COOLDOWN_POLICY } from "../config/errorConfig.js";
+import { QUOTA_COOLDOWN_POLICY, MODEL_NOT_FOUND_BLOCK_THRESHOLD } from "../config/errorConfig.js";
 import { parseQuotaErrorBody, isGoogleQuotaError } from "../utils/quotaError.js";
 import { getSettings, getRateLimit, getRateLimitsForProvider, updateRpdCount, updateRpmCount, updateTpmCount, updateRateLimitedUntil, updateManualBlockUntil, updateQuotaCooldown, resetQuotaCooldown, increment429Count, recordQuotaDiscovery, deleteRateLimit, cleanupExpiredRateLimits } from "@/lib/db/index.js";
 
@@ -75,6 +75,7 @@ class RateLimitTracker {
       cooldownKind: persisted?.cooldownKind || null,
       quotaStrikes: persisted?.quotaStrikes || 0,
       count429: persisted?.count429 || 0,
+      count404: persisted?.count404 || 0,
       discovery: persisted?.discoveredRpd != null || persisted?.discoveredRpm != null || persisted?.discoveredTpm != null ? { rpdLimit: persisted.discoveredRpd, rpmLimit: persisted.discoveredRpm, tpmLimit: persisted.discoveredTpm } : null,
       updatedAt: persisted?.updatedAt || null,
     };
@@ -106,7 +107,8 @@ class RateLimitTracker {
     t.rateLimitedUntil=0;
     t.cooldownKind=null;
     t.quotaStrikes=0;
-    await updateQuotaCooldown(keyId,modelId,providerId,{ rpdCount:t.rpd.count, rpdResetAt:t.rpd.resetAt, rateLimitedUntil:0, cooldownKind:null, quotaStrikes:0 });
+    t.count404=0;
+    await updateQuotaCooldown(keyId,modelId,providerId,{ rpdCount:t.rpd.count, rpdResetAt:t.rpd.resetAt, rateLimitedUntil:0, cooldownKind:null, quotaStrikes:0, count404:0 });
     return this.getUsage(keyId,modelId,providerId);
   }
   async getUsage(keyId, modelId, providerId) { const t=await this.getModelTracker(keyId,modelId,providerId); this.maybeResetRpmTpm(t); return { rpm:{used:t.rpm.count,limit:t.limits.rpm,remaining:Math.max(0,t.limits.rpm-t.rpm.count),resetAt:t.rpm.resetAt}, tpm:{used:t.tpm.count,limit:t.limits.tpm,remaining:Math.max(0,t.limits.tpm-t.tpm.count),resetAt:t.tpm.resetAt}, rpd:{used:t.rpd.count,limit:t.limits.rpd,remaining:Math.max(0,t.limits.rpd-t.rpd.count),resetAt:t.rpd.resetAt} }; }
@@ -190,8 +192,19 @@ class RateLimitTracker {
     return { rateLimitedUntil:t.rateLimitedUntil, cooldownMs, count429:t.count429, quotaStrikes:strikes, kind, googleQuota:google };
   }
   async isRateLimited(keyId,modelId,providerId) { const t=await this.getModelTracker(keyId,modelId,providerId); return t.rateLimitedUntil>Date.now()||t.manualBlockUntil>Date.now(); }
+  async recordNotFound(k,m,p,threshold=MODEL_NOT_FOUND_BLOCK_THRESHOLD) {
+    const t=await this.getModelTracker(k,m,p);
+    if (t.manualBlockUntil > Date.now()) return { blocked:true, count404:t.count404 };
+    t.count404=(t.count404||0)+1;
+    await updateQuotaCooldown(k,m,p,{ count404:t.count404 });
+    if (t.count404 >= threshold) {
+      await this.recordManualBlock(k,m,p);
+      return { blocked:true, count404:t.count404 };
+    }
+    return { blocked:false, count404:t.count404 };
+  }
   async recordManualBlock(k,m,p) { const t=await this.getModelTracker(k,m,p); t.manualBlockUntil=4102444800000; return updateManualBlockUntil(k,m,p,t.manualBlockUntil); }
-  async clearManualBlock(k,m,p) { const t=await this.getModelTracker(k,m,p); t.manualBlockUntil=0; return updateManualBlockUntil(k,m,p,0); }
+  async clearManualBlock(k,m,p) { const t=await this.getModelTracker(k,m,p); t.manualBlockUntil=0; t.count404=0; const res=await updateManualBlockUntil(k,m,p,0); await updateQuotaCooldown(k,m,p,{ count404:0 }); return res; }
   async clearCooldown(k,m,p) { const t=await this.getModelTracker(k,m,p); t.rateLimitedUntil=0; t.cooldownKind=null; t.quotaStrikes=0; return resetQuotaCooldown(k,m,p); }
   async resetLimits(k,m,p) { this.trackers.delete(`${k}:${p}:${m}`); return deleteRateLimit(k,m,p); }
   async setRpdCount(k,m,p,v) { const t=await this.getModelTracker(k,m,p); t.rpd.count=Math.max(0,Math.floor(v)); return updateRpdCount(k,m,p,t.rpd.count,t.rpd.resetAt); }

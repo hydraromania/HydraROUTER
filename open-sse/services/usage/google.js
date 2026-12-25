@@ -169,7 +169,12 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
     if (!isFreeTier && data.models) {
       // Filter only recommended/important models (must match PROVIDER_MODELS ag ids)
       const importantModels = [
-        // Gemini 4 family (Dec 2026)
+        // Gemini Helium & 4 family (Dec 2026)
+        'gemini-helium',
+        'gemini-helium-low',
+        'gemini-helium-medium',
+        'gemini-helium-high',
+        'gemini-helium-xhigh',
         'gemini-4-neon',
         'gemini-4-neon-low',
         'gemini-4-neon-medium',

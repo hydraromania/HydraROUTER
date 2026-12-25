@@ -11,6 +11,7 @@ import Card from "@/shared/components/Card";
 import Button from "@/shared/components/Button";
 import PageHeader from "@/shared/components/PageHeader";
 import PageTabs from "@/shared/components/PageTabs";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 
 const PERIODS = [
   { value: "today", label: "Today" },
@@ -20,6 +21,7 @@ const PERIODS = [
 ];
 
 export default function UsagePageClient() {
+  const reduceMotion = useReducedMotion();
   const [period, setPeriod] = useState("7d");
   const [selectedDate, setSelectedDate] = useState("");
   const [stats, setStats] = useState(null);
@@ -114,28 +116,51 @@ export default function UsagePageClient() {
       </div>
 
       {/* Overview KPI Cards */}
-      {stats ? (
-        <OverviewCards stats={stats} />
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          {[...Array(5)].map((_, i) => (
-            <Card key={i} className="h-24 animate-pulse bg-surface-2" />
-          ))}
-        </div>
-      )}
+      <motion.div
+        initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: reduceMotion ? 0 : 0.35 }}
+      >
+        {stats ? (
+          <OverviewCards stats={stats} v2Summary={v2Summary} />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            {[...Array(5)].map((_, i) => (
+              <Card key={i} className="h-24 animate-pulse bg-surface-2" />
+            ))}
+          </div>
+        )}
+      </motion.div>
 
       {/* v2 Reliability & Latency Telemetry */}
-      {v2Summary && <ReliabilityStrip summary={v2Summary} />}
+      <AnimatePresence mode="wait">
+        {v2Summary && (
+          <motion.div
+            key="reliability"
+            initial={reduceMotion ? false : { opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={reduceMotion ? undefined : { opacity: 0, height: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.25 }}
+          >
+            <ReliabilityStrip summary={v2Summary} />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Main Chart Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <motion.div
+        className="grid grid-cols-1 lg:grid-cols-3 gap-6"
+        initial={reduceMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: reduceMotion ? 0 : 0.15, duration: reduceMotion ? 0 : 0.4 }}
+      >
         <div className="lg:col-span-2">
           <UsageChart period={activePeriod} onSelectDate={(dk) => setSelectedDate(dk)} />
         </div>
         <div>
           <TopModelsChart byModel={stats?.byModel} selectedDate={selectedDate || (period === "today" ? "Today" : null)} />
         </div>
-      </div>
+      </motion.div>
 
       {/* Secondary Chart Section */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

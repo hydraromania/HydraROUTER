@@ -4,7 +4,7 @@ import { useState } from "react";
 import PropTypes from "prop-types";
 import { Button } from "@/shared/components";
 import { getProviderCustomModelRows } from "@/shared/utils/providerCustomModels";
-function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onTest, testStatus, isTesting, isDisabled, onToggleDisable, onOpenSettings }) {
+function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onTest, testStatus, isTesting, isDisabled, onToggleDisable, onOpenSettings, fallbackModel, onOpenFallback, onClearFallback }) {
   const borderColor = isDisabled
     ? "border-amber-500/50 bg-amber-500/5"
     : testStatus === "ok"
@@ -37,6 +37,19 @@ function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias,
               Blocked
             </span>
           )}
+          {fallbackModel && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/8 px-1.5 py-0.5 font-mono text-[10px] text-primary shrink-0">
+              <button type="button" onClick={onOpenFallback} className="inline-flex items-center gap-0.5 hover:underline cursor-pointer" title={`Fallback: ${fallbackModel} (click to change)`}>
+                <span className="material-symbols-outlined text-[11px]">alt_route</span>
+                <span className="max-w-[160px] truncate">{fallbackModel}</span>
+              </button>
+              {onClearFallback && (
+                <button type="button" onClick={onClearFallback} className="hover:text-red-500 cursor-pointer leading-none" title="Remove fallback" aria-label={`Remove fallback for ${fullModel}`}>
+                  <span className="material-symbols-outlined text-[11px]">close</span>
+                </button>
+              )}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1 mt-1">
           <code className="text-xs text-text-muted font-mono bg-sidebar px-1.5 py-0.5 rounded">{fullModel}</code>
@@ -66,6 +79,20 @@ function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias,
               </button>
               <span className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
                 {isTesting ? "Testing..." : "Test"}
+              </span>
+            </div>
+          )}
+          {onOpenFallback && (
+            <div className="relative group/btn">
+              <button
+                onClick={onOpenFallback}
+                className={`p-0.5 hover:bg-sidebar rounded transition-colors ${fallbackModel ? "text-primary" : "text-text-muted hover:text-primary"}`}
+                title={fallbackModel ? `Fallback: ${fallbackModel}` : "Set fallback model"}
+              >
+                <span className="material-symbols-outlined text-sm">alt_route</span>
+              </button>
+              <span className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
+                Fallback
               </span>
             </div>
           )}
@@ -112,7 +139,7 @@ function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias,
   );
 }
 
-export default function CompatibleModelsSection({ providerStorageAlias, providerDisplayAlias, modelAliases, customModels, copied, onCopy, onDeleteAlias, onAddCustomModel, onDeleteCustomModel, connections, isAnthropic, disabledModelIds = [], onToggleDisable, onOpenSettings, modelSettings = {} }) {
+export default function CompatibleModelsSection({ providerStorageAlias, providerDisplayAlias, modelAliases, customModels, copied, onCopy, onDeleteAlias, onAddCustomModel, onDeleteCustomModel, connections, isAnthropic, disabledModelIds = [], onToggleDisable, onOpenSettings, onOpenFallback, onClearFallback, modelSettings = {} }) {
   const [newModel, setNewModel] = useState("");
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -250,6 +277,9 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
               isDisabled={disabledModelIds.includes(id)}
               onToggleDisable={() => onToggleDisable(id)}
               onOpenSettings={() => onOpenSettings(id)}
+              fallbackModel={modelSettings[`${providerStorageAlias}/${id}`]?.fallbackModel || null}
+              onOpenFallback={onOpenFallback ? () => onOpenFallback(id) : undefined}
+              onClearFallback={onClearFallback ? () => onClearFallback(id) : undefined}
             />
           ))}
         </div>
@@ -276,5 +306,7 @@ CompatibleModelsSection.propTypes = {
   disabledModelIds: PropTypes.arrayOf(PropTypes.string),
   onToggleDisable: PropTypes.func,
   onOpenSettings: PropTypes.func,
+  onOpenFallback: PropTypes.func,
+  onClearFallback: PropTypes.func,
   modelSettings: PropTypes.object,
 };

@@ -29,8 +29,29 @@ export async function PUT(request) {
     }
     const settings = await getSettings();
     const all = { ...(settings.modelSettings || {}) };
-    if (value && typeof value === "object") all[key] = { ...all[key], ...value };
-    else delete all[key];
+    if (value && typeof value === "object") {
+      const nextEntry = { ...all[key], ...value };
+      if ("fallbackModel" in value) {
+        if (value.fallbackModel === null || value.fallbackModel === "") {
+          delete nextEntry.fallbackModel;
+        } else if (typeof value.fallbackModel !== "string") {
+          return NextResponse.json({ error: "fallbackModel must be a string" }, { status: 400 });
+        } else {
+          const trimmed = value.fallbackModel.trim();
+          if (!trimmed) {
+            delete nextEntry.fallbackModel;
+          } else if (trimmed === key) {
+            return NextResponse.json({ error: "Fallback model cannot be the same model" }, { status: 400 });
+          } else {
+            nextEntry.fallbackModel = trimmed;
+          }
+        }
+      }
+      if (Object.keys(nextEntry).length > 0) all[key] = nextEntry;
+      else delete all[key];
+    } else {
+      delete all[key];
+    }
     await updateSettings({ modelSettings: all });
     return NextResponse.json({ success: true, key, value: all[key] || {} });
   } catch (error) {

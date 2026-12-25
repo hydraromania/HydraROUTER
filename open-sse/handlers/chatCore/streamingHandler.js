@@ -135,7 +135,7 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
 /**
  * Build onStreamComplete callback for streaming usage tracking.
  */
-export function buildOnStreamComplete({ provider, model, connectionId, apiKey, requestStartTime, body, stream, finalBody, translatedBody, clientRawRequest, pxpipe, reqTag, log, comboName = null, strategy = null, requestId = null }) {
+export function buildOnStreamComplete({ provider, model, connectionId, apiKey, requestStartTime, body, stream, finalBody, translatedBody, clientRawRequest, pxpipe, reqTag, log, comboName = null, strategy = null, requestId = null, exitIp = null, exitVia = null }) {
   const streamDetailId = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 
   const onStreamComplete = (contentObj, usage, ttftAt) => {
@@ -167,7 +167,7 @@ export function buildOnStreamComplete({ provider, model, connectionId, apiKey, r
       provider, model, tokens: usage, connectionId, apiKey,
       endpoint: clientRawRequest?.endpoint, label: "STREAM USAGE",
       comboName, strategy, statusCode: 200, ttftMs, latencyMs: totalLatencyMs,
-      stream: true, requestId, silent: true,
+      stream: true, requestId, exitIp, exitVia, silent: true,
     });
     if (log?.line) log.line(reqTag, "📊", formatDoneLine({ usage, latency }));
   };

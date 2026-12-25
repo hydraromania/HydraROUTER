@@ -25,6 +25,7 @@ import BulkImportCodexModal from "./BulkImportCodexModal";
 import BulkImportGrokCliModal from "./BulkImportGrokCliModal";
 import CustomConfigCard from "./CustomConfigCard";
 import ModelSettingsModal from "./ModelSettingsModal";
+import ModelSelectModal from "@/shared/components/ModelSelectModal";
 import AutoPingScheduleModal from "./AutoPingScheduleModal";
 import WebLoginButton, { WEB_LOGIN_PROVIDERS } from "../components/WebLoginButton.js";
 import MinimaxLeaseButton from "../components/MinimaxLeaseButton.js";
@@ -86,6 +87,7 @@ function ProviderDetailContent() {
   const [providerStickyLimit, setProviderStickyLimit] = useState("");
   const [modelSettings, setModelSettings] = useState({});
   const [showModelSettings, setShowModelSettings] = useState(null);
+  const [fallbackTargetModel, setFallbackTargetModel] = useState(null);
   const [providerTestResults, setProviderTestResults] = useState(null);
   const [testingProvider, setTestingProvider] = useState(false);
 
@@ -418,6 +420,37 @@ function ProviderDetailContent() {
 
   const handleCloseModelSettings = () => {
     setShowModelSettings(null);
+    fetchModelSettings();
+  };
+
+  const handleSaveModelFallback = async (modelId, fallbackModel) => {
+    const key = `${providerId}/${modelId}`;
+    const nextFallback = typeof fallbackModel === "string" ? fallbackModel.trim() : "";
+    if (
+      nextFallback &&
+      (nextFallback === key ||
+        nextFallback === `${providerDisplayAlias}/${modelId}` ||
+        nextFallback === `${providerStorageAlias}/${modelId}`)
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch("/api/models/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key, value: { fallbackModel: nextFallback || null } }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setModelSettings((prev) => {
+        const next = { ...prev };
+        if (data.value && Object.keys(data.value).length > 0) next[key] = data.value;
+        else delete next[key];
+        return next;
+      });
+    } catch (error) {
+      console.log("Error saving model fallback:", error);
+    }
   };
 
   const handleToggleDisableModel = async (modelId) => {
@@ -1307,6 +1340,8 @@ function ProviderDetailContent() {
           disabledModelIds={disabledModelIds}
           onToggleDisable={handleToggleDisableModel}
           onOpenSettings={handleOpenModelSettings}
+          onOpenFallback={setFallbackTargetModel}
+          onClearFallback={(modelId) => handleSaveModelFallback(modelId, null)}
           modelSettings={modelSettings}
         />
       );
@@ -1345,8 +1380,10 @@ function ProviderDetailContent() {
             isDisabled={disabledModelIds.includes(model.id)}
             onToggleDisable={() => handleToggleDisableModel(model.id)}
             modelKey={`${providerId}/${model.id}`}
-            settings={modelSettings[`${providerId}/${model.id}`]}
+            settings={modelSettings[`${providerId}/${model.id}`] || modelSettings[`${providerStorageAlias}/${model.id}`]}
             onOpenSettings={() => handleOpenModelSettings(model.id)}
+            onOpenFallback={() => setFallbackTargetModel(model.id)}
+            onClearFallback={() => handleSaveModelFallback(model.id, null)}
           />
         ))}
 
@@ -1375,9 +1412,11 @@ function ProviderDetailContent() {
               thinkingSuffix={resolveThinkingSuffix(model.id)}
               isDisabled={disabledModelIds.includes(model.id)}
               onToggleDisable={() => handleToggleDisableModel(model.id)}
-              modelKey={`${providerStorageAlias}/${model.id}`}
-              settings={modelSettings[`${providerStorageAlias}/${model.id}`]}
+              modelKey={`${providerId}/${model.id}`}
+              settings={modelSettings[`${providerId}/${model.id}`] || modelSettings[`${providerStorageAlias}/${model.id}`]}
               onOpenSettings={() => handleOpenModelSettings(model.id)}
+              onOpenFallback={() => setFallbackTargetModel(model.id)}
+              onClearFallback={() => handleSaveModelFallback(model.id, null)}
             />
           );
         })}
@@ -2295,6 +2334,34 @@ function ProviderDetailContent() {
           initial={modelSettings[showModelSettings] || {}}
         />
       )}
+
+      {/* Per-model fallback selector modal */}
+      {fallbackTargetModel && (() => {
+        const currentFallback =
+          modelSettings[`${providerId}/${fallbackTargetModel}`]?.fallbackModel ||
+          modelSettings[`${providerStorageAlias}/${fallbackTargetModel}`]?.fallbackModel ||
+          null;
+        return (
+          <ModelSelectModal
+            isOpen
+            onClose={() => setFallbackTargetModel(null)}
+            onSelect={(model) => {
+              const value = model?.value || model?.name || model;
+              if (value) handleSaveModelFallback(fallbackTargetModel, value);
+              setFallbackTargetModel(null);
+            }}
+            onDeselect={() => {
+              handleSaveModelFallback(fallbackTargetModel, null);
+              setFallbackTargetModel(null);
+            }}
+            selectedModel={currentFallback}
+            addedModelValues={currentFallback ? [currentFallback] : []}
+            title={`Fallback model — ${providerDisplayAlias}/${fallbackTargetModel}`}
+            modelAliases={modelAliases}
+            closeOnSelect
+          />
+        );
+      })()}
 
       {/* AG Risk Confirmation Modal */}
       <ConfirmModal

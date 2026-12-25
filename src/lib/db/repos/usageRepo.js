@@ -333,8 +333,9 @@ export async function saveRequestUsage(entry) {
           promptTokens, completionTokens, cost, status, tokens, meta,
           requestId, apiKeyId, apiKeyMasked, comboName, strategy, attemptCount,
           failoverFrom, statusCode, errorType, ttftMs, latencyMs, stream,
-          cachedTokens, cacheWriteTokens, reasoningTokens, rtkSavedTokens, cacheSavedUsd, pricingSnapshot
-        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          cachedTokens, cacheWriteTokens, reasoningTokens, rtkSavedTokens, cacheSavedUsd, pricingSnapshot,
+          exitIp, exitVia
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           entry.timestamp, entry.provider || null, entry.model || null,
           entry.connectionId || null, storedApiKey, entry.endpoint || null,
@@ -345,6 +346,7 @@ export async function saveRequestUsage(entry) {
           entry.failoverFrom || null, statusCode, errorType, ttftMs, latencyMs, entry.stream ? 1 : 0,
           cachedTokens, cacheWriteTokens, reasoningTokens, rtkSavedTokens, cacheSavedUsd,
           entry.pricingSnapshot ? stringifyJson(entry.pricingSnapshot) : null,
+          entry.exitIp || null, entry.exitVia || null,
         ]
       );
 
@@ -931,7 +933,8 @@ export async function getRequestLogs({ page = 1, pageSize = 50 } = {}) {
     const rows = db.all(
       `SELECT id, timestamp, provider, model, connectionId, endpoint, promptTokens, completionTokens,
               cachedTokens, reasoningTokens, cost, status, statusCode, errorType, ttftMs, latencyMs,
-              comboName, strategy, attemptCount, failoverFrom, stream, tokens, apiKeyId, apiKeyMasked, meta
+              comboName, strategy, attemptCount, failoverFrom, stream, tokens, apiKeyId, apiKeyMasked, meta,
+              exitIp, exitVia
        FROM usageHistory ORDER BY id DESC LIMIT ? OFFSET ?`,
       [safeSize, (currentPage - 1) * safeSize]
     );
@@ -941,6 +944,13 @@ export async function getRequestLogs({ page = 1, pageSize = 50 } = {}) {
       const { getProviderConnections } = await import("./connectionsRepo.js");
       const connections = await getProviderConnections();
       for (const c of connections) connMap[c.id] = c.name || c.email || "";
+    } catch {}
+
+    const proxyMap = {};
+    try {
+      const { getProxyPools } = await import("./proxyPoolsRepo.js");
+      const pools = await getProxyPools();
+      for (const p of pools) proxyMap[`proxy:${p.id}`] = p.name || p.id;
     } catch {}
 
     const apiKeyMap = {};
@@ -954,13 +964,16 @@ export async function getRequestLogs({ page = 1, pageSize = 50 } = {}) {
       const meta = parseJson(r.meta, {}) || {};
       const tk = parseJson(r.tokens, {}) || {};
       const keyId = r.apiKeyId || null;
+      const account = connMap[r.connectionId]
+        || proxyMap[r.connectionId]
+        || (r.connectionId === "noauth" ? "Public" : (r.connectionId ? `Account ${r.connectionId.slice(0, 8)}...` : "—"));
       return {
         id: String(r.id),
         timestamp: r.timestamp,
         provider: r.provider || "unknown",
         model: r.model || "unknown",
         connectionId: r.connectionId || null,
-        account: connMap[r.connectionId] || (r.connectionId ? `Account ${r.connectionId.slice(0, 8)}...` : "—"),
+        account,
         apiKeyName: apiKeyMap[keyId] || null,
         apiKeyMasked: r.apiKeyMasked || meta.apiKeyMasked || null,
         endpoint: r.endpoint || USAGE_ENDPOINT_FALLBACK,
@@ -979,6 +992,8 @@ export async function getRequestLogs({ page = 1, pageSize = 50 } = {}) {
         attemptCount: r.attemptCount || 1,
         failoverFrom: r.failoverFrom || null,
         stream: !!r.stream,
+        exitIp: r.exitIp || null,
+        exitVia: r.exitVia || null,
       };
     });
 

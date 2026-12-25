@@ -423,7 +423,55 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
 
   // Requirement 4 & 5 & 6: Redirect blocked model to next model in provider order
   const chatSettings = await getSettings();
+  const tryConfiguredModelFallback = async (reason, status = null, sourceModel = model) => {
+    if (redirectionAttempts >= MAX_REDIRECTION_ATTEMPTS) return null;
+    const target = getConfiguredModelFallback(chatSettings, provider, sourceModel);
+    if (!target) return null;
+
+    const targetInfo = await getModelInfo(target);
+    const currentCanonical = `${provider}/${sourceModel}`;
+    const targetCanonical = targetInfo?.provider ? `${targetInfo.provider}/${targetInfo.model}` : target;
+    if (targetCanonical === currentCanonical || routingContext?.fallbackVisited?.has(targetCanonical)) {
+      return null;
+    }
+
+    if (routingContext?.keyAccess) {
+      const allowed = targetInfo?.provider
+        ? await canUseRecoveredModel(targetInfo.provider, targetInfo.model)
+        : !(await enforceKeyAccess(routingContext.keyAccess, target));
+      if (!allowed) return null;
+    }
+
+    const nextVisited = new Set(routingContext?.fallbackVisited || []);
+    nextVisited.add(currentCanonical);
+    const nextRoutingContext = { ...routingContext, fallbackVisited: nextVisited };
+
+    log.warn("CHAT", `Model ${currentCanonical} failed (${reason}); redirecting to configured fallback ${target}`);
+    recordRoutingEvent("model.redirect", "Configured fallback model redirect", {
+      provider,
+      from: sourceModel,
+      to: target,
+      status,
+      reason,
+    });
+    return handleSingleModelChat(
+      body,
+      target,
+      clientRawRequest,
+      request,
+      apiKey,
+      null,
+      redirectionAttempts + 1,
+      nextRoutingContext
+    );
+  };
+
+  const originalModel = model;
   model = await resolveUnblockedModel(provider, model, apiKey, chatSettings, { canUseModel: canUseRecoveredModel });
+  if (model !== originalModel) {
+    const configuredFallback = await tryConfiguredModelFallback("blocked", HTTP_STATUS.SERVICE_UNAVAILABLE, originalModel);
+    if (configuredFallback) return configuredFallback;
+  }
 
   // Provider recovery runs before combo-level failover. A combo is only an
   // aggregation interface: each member must first honor the provider's own
@@ -474,6 +522,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     // All accounts unavailable. Before surfacing a cooldown to the combo (or
     // client), give the provider's configured model order a chance to recover.
     if (!credentials || credentials.allRateLimited) {
+      const configuredFallback = await tryConfiguredModelFallback(
+        credentials?.allRateLimited ? "all-rate-limited" : (lastStatus ? `upstream-${lastStatus}` : "no-credentials"),
+        lastStatus || HTTP_STATUS.SERVICE_UNAVAILABLE
+      );
+      if (configuredFallback) return configuredFallback;
       if (credentials?.allRateLimited || lastStatus === HTTP_STATUS.RATE_LIMITED) {
         const fallbackResponse = await tryProviderRateLimitFallback(credentials?.connectionId || credentials?.apiKey);
         if (fallbackResponse) return fallbackResponse;
@@ -513,6 +566,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       alternateKey: credentials?.apiKey,
     });
     if (unblockedModel !== model) {
+      const configuredFallback = await tryConfiguredModelFallback("blocked", HTTP_STATUS.SERVICE_UNAVAILABLE);
+      if (configuredFallback) return configuredFallback;
       if (redirectionAttempts < MAX_REDIRECTION_ATTEMPTS) {
         log.info("CHAT", `Rerouting blocked ${provider}/${model} -> ${provider}/${unblockedModel}`);
         return handleSingleModelChat(body, `${provider}/${unblockedModel}`, clientRawRequest, request, apiKey, null, redirectionAttempts + 1, routingContext);
@@ -581,6 +636,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     // credential. Rotating API keys would just repeat the same 503 (and can
     // take minutes); move to the next LLM in the provider order instead.
     if (isHighDemandError(result.status, result.error)) {
+      const configuredFallback = await tryConfiguredModelFallback("high-demand", result.status);
+      if (configuredFallback) return configuredFallback;
       if (redirectionAttempts < MAX_REDIRECTION_ATTEMPTS) {
         const nextModel = await resolveUnblockedModel(
           provider,
@@ -633,6 +690,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       }
 
       if (!nextModelStr) {
+        const configuredFallback = await tryConfiguredModelFallback("redirect-abort", 499);
+        if (configuredFallback) return configuredFallback;
         // requestMonitor records timeout blocks against the provider API key;
         // persisted manual blocks use the connection id. Check both identities.
         const nextModel = await resolveUnblockedModel(provider, model, credentials?.connectionId || credentials?.apiKey || apiKey, chatSettings, {
@@ -675,8 +734,21 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       continue;
     }
 
+    const configuredFallback = await tryConfiguredModelFallback(`error-${result.status || "unknown"}`, result.status);
+    if (configuredFallback) return configuredFallback;
     return result.response;
   }
+}
+
+function getConfiguredModelFallback(settings, provider, model) {
+  const all = settings?.modelSettings || {};
+  const alias = getProviderAlias(provider);
+  const raw = all[`${provider}/${model}`]?.fallbackModel
+    || (alias ? all[`${alias}/${model}`]?.fallbackModel : null);
+  const target = typeof raw === "string" ? raw.trim() : "";
+  if (!target) return null;
+  if (target === `${provider}/${model}` || (alias && target === `${alias}/${model}`)) return null;
+  return target;
 }
 
 async function resolveUnblockedModel(provider, requestedModel, keyId, settings, options = {}) {

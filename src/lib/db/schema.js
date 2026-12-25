@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 6;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -144,6 +144,9 @@ export const TABLES = {
       rtkSavedTokens: "INTEGER DEFAULT 0",
       cacheSavedUsd: "REAL DEFAULT 0",
       pricingSnapshot: "TEXT",
+      // Schema v5 exit tracking (additive)
+      exitIp: "TEXT",
+      exitVia: "TEXT",
     },
     indexes: [
       "CREATE INDEX IF NOT EXISTS idx_uh_ts ON usageHistory(timestamp DESC)",
@@ -154,6 +157,7 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_uh_combo ON usageHistory(comboName, timestamp DESC)",
       "CREATE INDEX IF NOT EXISTS idx_uh_status ON usageHistory(statusCode, timestamp DESC)",
       "CREATE INDEX IF NOT EXISTS idx_uh_apikey_id ON usageHistory(apiKeyId, timestamp DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_uh_exit_ip ON usageHistory(exitIp)",
     ],
   },
   usageRollupHourly: {
@@ -254,6 +258,7 @@ export const TABLES = {
       rateLimitedUntil: "INTEGER NOT NULL DEFAULT 0",
       manualBlockUntil: "INTEGER NOT NULL DEFAULT 0",
       count429: "INTEGER NOT NULL DEFAULT 0",
+      count404: "INTEGER NOT NULL DEFAULT 0",
       quotaStrikes: "INTEGER NOT NULL DEFAULT 0",
       cooldownKind: "TEXT",
       discoveredRpd: "INTEGER",

@@ -91,6 +91,9 @@ export function getAntigravityModelQuota(quotas, model) {
   if (cleanModel === "claude-opus-5-5" && quotas["claude-opus-5-5-high"]) {
     candidates.push(quotas["claude-opus-5-5-high"]);
   }
+  if (cleanModel === "gemini-helium" && quotas["gemini-helium-high"]) {
+    candidates.push(quotas["gemini-helium-high"]);
+  }
   if (cleanModel === "gemini-4-neon" && quotas["gemini-4-neon-high"]) {
     candidates.push(quotas["gemini-4-neon-high"]);
   }

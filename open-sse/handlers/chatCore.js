@@ -680,7 +680,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       provider, model, tokens: { prompt_tokens: 0, completion_tokens: 0 },
       connectionId, apiKey, endpoint: clientRawRequest?.endpoint,
       status: "error", statusCode, errorType, latencyMs: errorLatencyMs,
-      comboName, strategy, stream: Boolean(stream), requestId: reqId, silent: true,
+      comboName, strategy, stream: Boolean(stream), requestId: reqId,
+      exitIp: exitInfo.exitIp, exitVia: exitInfo.exitVia,
+      silent: true,
     });
     saveRequestDetail(buildRequestDetail({
       provider, model, connectionId,
@@ -703,7 +705,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   await rateLimitTracker.recordSuccess(rlKey, model, provider).catch(() => {});
   notePacerSuccess(provider, rlKey);
-  const sharedCtx = { provider, model, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, reqTag, log, requestId: reqId, comboName, strategy };
+  const sharedCtx = { provider, model, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, reqTag, log, requestId: reqId, comboName, strategy, exitIp: exitInfo.exitIp, exitVia: exitInfo.exitVia };
   const appendLog = (extra) => appendRequestLog({ model, provider, connectionId, ...extra }).catch(() => { });
   const trackDone = () => trackPendingRequest(model, provider, connectionId, false);
 

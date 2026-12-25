@@ -96,7 +96,12 @@ export const MODEL_PRICING = {
   "o1-mini":                      { input: 3.00,  output: 12.00, cached: 1.50,  reasoning: 18.00,  cache_creation: 3.00  },
 
   // === Gemini ===
-  // Gemini 4 family (Dec 2026) — Antigravity; estimates aligned to the 3.x flash baseline (subscription-billed upstream).
+  // Gemini Helium & 4 family (Dec 2026) — Antigravity; estimates aligned to the 3.x flash baseline (subscription-billed upstream).
+  "gemini-helium":                 { input: 1.50,  output: 7.50,  cached: 0.075, reasoning: 11.25,  cache_creation: 1.875 },
+  "gemini-helium-low":             { input: 1.50,  output: 7.50,  cached: 0.15,  reasoning: 11.25,  cache_creation: 1.875 },
+  "gemini-helium-medium":          { input: 1.50,  output: 7.50,  cached: 0.15,  reasoning: 11.25,  cache_creation: 1.875 },
+  "gemini-helium-high":            { input: 1.50,  output: 7.50,  cached: 0.15,  reasoning: 11.25,  cache_creation: 1.875 },
+  "gemini-helium-xhigh":           { input: 1.50,  output: 7.50,  cached: 0.15,  reasoning: 11.25,  cache_creation: 1.875 },
   "gemini-4-neon":                 { input: 2.00,  output: 12.00, cached: 0.20,  reasoning: 18.00,  cache_creation: 2.00  },
   "gemini-4-neon-low":             { input: 2.00,  output: 12.00, cached: 0.20,  reasoning: 18.00,  cache_creation: 2.00  },
   "gemini-4-neon-medium":          { input: 2.00,  output: 12.00, cached: 0.20,  reasoning: 18.00,  cache_creation: 2.00  },

@@ -1,9 +1,11 @@
 import PropTypes from "prop-types";
 import { Badge, CapacityBadges, StatusBadge } from "@/shared/components";
 
-export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, isCustom, isFree, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingSuffix, isDisabled, onToggleDisable, modelKey, settings, onOpenSettings }) {
+export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, isCustom, isFree, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingSuffix, isDisabled, onToggleDisable, modelKey, settings, onOpenSettings, onOpenFallback, onClearFallback }) {
   const displayModel = thinkingSuffix ? `${fullModel}(${thinkingSuffix})` : fullModel;
   const effectiveModelKey = modelKey || fullModel;
+  const fallbackModel = settings?.fallbackModel || null;
+  const hasOtherSettings = Boolean(settings && Object.keys(settings).some((k) => k !== "fallbackModel"));
   const state = isDisabled
     ? { status: "disabled", label: "Blocked" }
     : testStatus === "ok"
@@ -22,6 +24,19 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
           {isCustom ? <Badge variant="info" size="sm">Custom</Badge> : null}
           {isFree ? <Badge variant="success" size="sm">Free</Badge> : null}
           {alias ? <Badge variant="secondary" size="sm">{alias}</Badge> : null}
+          {fallbackModel ? (
+            <span className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/8 px-1.5 py-0.5 font-mono text-[10px] text-primary">
+              <button type="button" onClick={onOpenFallback} className="inline-flex items-center gap-0.5 hover:underline cursor-pointer" title={`Fallback: ${fallbackModel} (click to change)`}>
+                <span className="material-symbols-outlined text-[11px]">alt_route</span>
+                <span className="max-w-[160px] truncate">{fallbackModel}</span>
+              </button>
+              {onClearFallback ? (
+                <button type="button" onClick={onClearFallback} className="hover:text-red-500 cursor-pointer leading-none" title="Remove fallback" aria-label={`Remove fallback for ${effectiveModelKey}`}>
+                  <span className="material-symbols-outlined text-[11px]">close</span>
+                </button>
+              ) : null}
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -31,7 +46,7 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
 
       <div className="provider-model-state">
         <StatusBadge status={state.status} label={state.label} />
-        {settings ? <span className="text-[9px] text-brand-400">Configured</span> : null}
+        {hasOtherSettings ? <span className="text-[9px] text-brand-400">Configured</span> : null}
       </div>
 
       <div className="provider-model-actions" onClick={(event) => event.stopPropagation()}>
@@ -43,6 +58,11 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
         <button type="button" onClick={() => onCopy(displayModel, `model-${model.id}`)} className="provider-row-action" title={copyLabel} aria-label={`${copyLabel}: ${displayModel}`}>
           <span className="material-symbols-outlined">{copied === `model-${model.id}` ? "check" : "content_copy"}</span>
         </button>
+        {onOpenFallback ? (
+          <button type="button" onClick={onOpenFallback} className={`provider-row-action ${fallbackModel ? "text-primary" : ""}`} title={fallbackModel ? `Fallback: ${fallbackModel}` : "Set fallback model"} aria-label={`Set fallback for ${effectiveModelKey}`}>
+            <span className="material-symbols-outlined">alt_route</span>
+          </button>
+        ) : null}
         {onOpenSettings ? (
           <button type="button" onClick={onOpenSettings} className="provider-row-action" title="Model settings" aria-label={`Settings for ${effectiveModelKey}`}>
             <span className="material-symbols-outlined">tune</span>
@@ -90,4 +110,6 @@ ModelRow.propTypes = {
   modelKey: PropTypes.string,
   settings: PropTypes.object,
   onOpenSettings: PropTypes.func,
+  onOpenFallback: PropTypes.func,
+  onClearFallback: PropTypes.func,
 };

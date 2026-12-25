@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getProviderConnections, getSettings, updateSettings, getRateLimitsForProvider, getDisabledModels, getCustomModels, getModelAliases } from "@/lib/db/index.js";
-import { getProviderAlias } from "@/shared/constants/providers";
+import { getProviderConnections, getSettings, updateSettings, getRateLimitsForProvider, getDisabledModels, getCustomModels, getModelAliases, getProxyPools } from "@/lib/db/index.js";
+import { getProviderAlias, FREE_PROVIDERS } from "@/shared/constants/providers";
 import { getModelRateLimits, getConfiguredModelsForProvider, getRpdResetTime, hasRateLimitConfig, setModelLimitOverrides } from "open-sse/config/modelRateLimits.js";
 import { getModelsByProviderId } from "open-sse/config/providerModels.js";
 import { rateLimitTracker } from "open-sse/services/rateLimitTracker.js";
@@ -16,22 +16,49 @@ export const dynamic = "force-dynamic";
 function visibleModelIds(provider, hasConfig, overrideModels, persistedModels, disabledByAlias, customModels, modelAliases) {
   const alias = getProviderAlias(provider);
   const disabled = new Set([...(disabledByAlias[alias] || []), ...(disabledByAlias[provider] || [])]);
-  const configured = getConfiguredModelsForProvider(provider);
-  const registryModels = (getModelsByProviderId(provider) || []).map((m) => m.id).filter(Boolean);
+  const isLlm = (m) => { const k = m?.kind || m?.type; return !k || k === "llm"; };
+  const registryEntries = getModelsByProviderId(provider) || [];
+  const registryModels = registryEntries.filter(isLlm).map((m) => m.id).filter(Boolean);
+  // ponytail: matches the Models tab (LLM only); pass ?kind=... when non-LLM rate limits need their own view.
+  const nonLlmOnly = new Set(registryEntries.filter((m) => m?.id && !isLlm(m)).map((m) => m.id));
+  for (const id of registryModels) nonLlmOnly.delete(id);
+  const configured = getConfiguredModelsForProvider(provider).filter((id) => !nonLlmOnly.has(id));
   const available = new Set([...configured, ...registryModels]);
   for (const model of customModels || []) {
-    if (!model?.id) continue;
+    if (!model?.id || !isLlm(model)) continue;
     if (model.providerAlias === alias || model.providerAlias === provider) available.add(model.id);
   }
   for (const target of Object.values(modelAliases || {})) {
     if (typeof target !== "string") continue;
     const prefix = target.startsWith(`${alias}/`) ? `${alias}/` : target.startsWith(`${provider}/`) ? `${provider}/` : null;
-    if (prefix) available.add(target.slice(prefix.length));
+    if (!prefix) continue;
+    const id = target.slice(prefix.length);
+    if (!nonLlmOnly.has(id)) available.add(id);
   }
   const all = new Set([...available, ...overrideModels, ...persistedModels]);
   return [...all]
     .filter((modelId) => !disabled.has(modelId))
     .filter((modelId) => !hasConfig || available.has(modelId));
+}
+
+// Mirror auth.js virtual connections for noAuth providers so Rate Limits never
+// shows "Public (Direct)" when requests actually exit through proxy pools.
+async function resolveRateLimitConnections(provider, settings = null) {
+  const connections = await getProviderConnections({ provider });
+  if (connections.length || !FREE_PROVIDERS[provider]?.noAuth) return connections;
+
+  const resolvedSettings = settings || await getSettings();
+  const override = (resolvedSettings?.providerStrategies || {})[provider] || {};
+  const strategy = override.rotateStrategy || "none";
+  const allPools = await getProxyPools({ isActive: true });
+  const activePools = allPools.filter((p) => String(p.proxyUrl || "").trim());
+  const toVirtual = (pools) => pools.map((p) => ({ id: `proxy:${p.id}`, name: p.name || p.id, isActive: true }));
+
+  if (strategy !== "none" && activePools.length > 0) return toVirtual(activePools);
+  const selected = override.proxyPoolId ? activePools.find((p) => p.id === override.proxyPoolId) : null;
+  if (selected) return toVirtual([selected]);
+  if (provider === "opencode" && activePools.length > 0) return toVirtual(activePools);
+  return [{ id: "noauth", name: "Public (Direct)", isActive: true }];
 }
 
 export async function GET(request) {
@@ -43,7 +70,8 @@ export async function GET(request) {
     setModelLimitOverrides(overrides);
     const repair = await repairRateLimitState(provider);
     const hasConfig = hasRateLimitConfig(provider);
-    const connections = await getProviderConnections({ provider });
+    const connections = await resolveRateLimitConnections(provider, settings);
+
     const persisted = await getRateLimitsForProvider(provider);
     const [disabledByAlias, customModels, modelAliases] = await Promise.all([getDisabledModels(), getCustomModels(), getModelAliases()]);
     const overrideModels = Object.keys(overrides).filter((k) => k.startsWith(`${provider}/`) && !k.endsWith("/*")).map((k) => k.slice(provider.length + 1));
@@ -94,24 +122,27 @@ export async function POST(request) {
       return NextResponse.json({ success: true, ...result });
     }
     if (action === "unblockAll") {
-      const connections = await getProviderConnections({ provider });
+      const connections = await resolveRateLimitConnections(provider);
+      // Virtual proxy-IP keys (e.g. OpenCode) live in rateLimits, not providerConnections.
       const models = model ? [model] : await modelsWithState(provider, connections);
       await Promise.all([
         ...connections.flatMap((connection) => models.map(async (modelId) => {
           await rateLimitTracker.clearManualBlock(connection.id, modelId, provider);
           await rateLimitTracker.clearCooldown(connection.id, modelId, provider);
         })),
-        ...connections.map((connection) => clearModelLocksForConnection(connection, model || null)),
+        ...connections
+          .filter((connection) => connection.id !== "noauth" && !String(connection.id).startsWith("proxy:"))
+          .map((connection) => clearModelLocksForConnection(connection, model || null)),
       ]);
       return NextResponse.json({ success: true, models: models.length, connections: connections.length });
     }
     if (!model) return NextResponse.json({ error: "Model is required" }, { status: 400 });
     if (action === "blockManualAll") {
-      const connections = await getProviderConnections({ provider });
+      const connections = await resolveRateLimitConnections(provider);
       await Promise.all(connections.map((c) => rateLimitTracker.recordManualBlock(c.id, model, provider)));
     }
     else if (action === "unblockManualAll") {
-      const connections = await getProviderConnections({ provider });
+      const connections = await resolveRateLimitConnections(provider);
       await Promise.all(connections.map((c) => rateLimitTracker.clearManualBlock(c.id, model, provider)));
     }
     else if (!keyId) return NextResponse.json({ error: "KeyId is required" }, { status: 400 });

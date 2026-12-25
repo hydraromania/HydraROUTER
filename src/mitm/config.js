@@ -52,6 +52,13 @@ function isChatRequest(tool, req) {
 const MODEL_SYNONYMS = {
   antigravity: {
     "gemini-default": "gemini-4-hydrogen-high",
+    "gemini-helium": "gemini-helium-high",
+    "gemini-helium-low": "gemini-helium-low",
+    "gemini-helium-medium": "gemini-helium-medium",
+    "gemini-helium-high": "gemini-helium-high",
+    "gemini-helium-xhigh": "gemini-helium-xhigh",
+    "gemini-helium-tiered-high": "gemini-helium-high",
+    "gemini-helium-tiered-xhigh": "gemini-helium-xhigh",
     "gemini-4-neon": "gemini-4-neon-high",
     "gemini-4-neon-low": "gemini-4-neon-low",
     "gemini-4-neon-medium": "gemini-4-neon-medium",
@@ -120,6 +127,10 @@ const MODEL_SYNONYMS = {
 // Order matters: more specific patterns first. Catches AG renamed variants (e.g. gemini-pro-agent)
 const MODEL_PATTERNS = {
   antigravity: [
+    { match: /helium.*xhigh|xhigh.*helium/i,                          alias: "gemini-helium-xhigh" },
+    { match: /helium.*medium|medium.*helium/i,                        alias: "gemini-helium-medium" },
+    { match: /helium.*low|low.*helium/i,                              alias: "gemini-helium-low" },
+    { match: /helium.*high|high.*helium|helium/i,                     alias: "gemini-helium-high" },
     { match: /neon.*xhigh|xhigh.*neon/i,                              alias: "gemini-4-neon-xhigh" },
     { match: /neon.*high|high.*neon/i,                                alias: "gemini-4-neon-high" },
     { match: /neon.*medium|medium.*neon/i,                            alias: "gemini-4-neon-medium" },

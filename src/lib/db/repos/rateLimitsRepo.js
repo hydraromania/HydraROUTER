@@ -17,16 +17,16 @@ async function update(keyId, modelId, providerId, fields) {
   const current = db.get("SELECT * FROM rateLimits WHERE keyId=? AND modelId=? AND providerId=?", [keyId, modelId, providerId]);
   const next = {
     keyId, modelId, providerId, rpdCount: 0, rpdResetAt: (fields?.rpdResetAt || current?.rpdResetAt || 0), rpmCount: 0, rpmResetAt: 0,
-    tpmCount: 0, tpmResetAt: 0, rateLimitedUntil: 0, manualBlockUntil: 0, count429: 0,
+    tpmCount: 0, tpmResetAt: 0, rateLimitedUntil: 0, manualBlockUntil: 0, count429: 0, count404: 0,
     quotaStrikes: 0, cooldownKind: null,
     discoveredRpd: null, discoveredRpm: null, discoveredTpm: null, quotaProject: null,
     quotaMessage: null, quotaAt: 0, lastRetryAfterSec: 0, ...(current || {}), ...fields,
     updatedAt: new Date().toISOString(),
   };
-  db.run(`INSERT INTO rateLimits(keyId,modelId,providerId,rpdCount,rpdResetAt,rpmCount,rpmResetAt,tpmCount,tpmResetAt,rateLimitedUntil,manualBlockUntil,count429,quotaStrikes,cooldownKind,discoveredRpd,discoveredRpm,discoveredTpm,quotaProject,quotaMessage,quotaAt,lastRetryAfterSec,updatedAt)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(keyId,modelId,providerId) DO UPDATE SET rpdCount=excluded.rpdCount,rpdResetAt=excluded.rpdResetAt,rpmCount=excluded.rpmCount,rpmResetAt=excluded.rpmResetAt,tpmCount=excluded.tpmCount,tpmResetAt=excluded.tpmResetAt,rateLimitedUntil=excluded.rateLimitedUntil,manualBlockUntil=excluded.manualBlockUntil,count429=excluded.count429,quotaStrikes=excluded.quotaStrikes,cooldownKind=excluded.cooldownKind,discoveredRpd=excluded.discoveredRpd,discoveredRpm=excluded.discoveredRpm,discoveredTpm=excluded.discoveredTpm,quotaProject=excluded.quotaProject,quotaMessage=excluded.quotaMessage,quotaAt=excluded.quotaAt,lastRetryAfterSec=excluded.lastRetryAfterSec,updatedAt=excluded.updatedAt`,
-    [next.keyId,next.modelId,next.providerId,next.rpdCount,next.rpdResetAt,next.rpmCount,next.rpmResetAt,next.tpmCount,next.tpmResetAt,next.rateLimitedUntil,next.manualBlockUntil,next.count429,next.quotaStrikes,next.cooldownKind,next.discoveredRpd,next.discoveredRpm,next.discoveredTpm,next.quotaProject,next.quotaMessage,next.quotaAt,next.lastRetryAfterSec,next.updatedAt]);
+  db.run(`INSERT INTO rateLimits(keyId,modelId,providerId,rpdCount,rpdResetAt,rpmCount,rpmResetAt,tpmCount,tpmResetAt,rateLimitedUntil,manualBlockUntil,count429,count404,quotaStrikes,cooldownKind,discoveredRpd,discoveredRpm,discoveredTpm,quotaProject,quotaMessage,quotaAt,lastRetryAfterSec,updatedAt)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(keyId,modelId,providerId) DO UPDATE SET rpdCount=excluded.rpdCount,rpdResetAt=excluded.rpdResetAt,rpmCount=excluded.rpmCount,rpmResetAt=excluded.rpmResetAt,tpmCount=excluded.tpmCount,tpmResetAt=excluded.tpmResetAt,rateLimitedUntil=excluded.rateLimitedUntil,manualBlockUntil=excluded.manualBlockUntil,count429=excluded.count429,count404=excluded.count404,quotaStrikes=excluded.quotaStrikes,cooldownKind=excluded.cooldownKind,discoveredRpd=excluded.discoveredRpd,discoveredRpm=excluded.discoveredRpm,discoveredTpm=excluded.discoveredTpm,quotaProject=excluded.quotaProject,quotaMessage=excluded.quotaMessage,quotaAt=excluded.quotaAt,lastRetryAfterSec=excluded.lastRetryAfterSec,updatedAt=excluded.updatedAt`,
+    [next.keyId,next.modelId,next.providerId,next.rpdCount,next.rpdResetAt,next.rpmCount,next.rpmResetAt,next.tpmCount,next.tpmResetAt,next.rateLimitedUntil,next.manualBlockUntil,next.count429,next.count404,next.quotaStrikes,next.cooldownKind,next.discoveredRpd,next.discoveredRpm,next.discoveredTpm,next.quotaProject,next.quotaMessage,next.quotaAt,next.lastRetryAfterSec,next.updatedAt]);
   return next;
 }
 

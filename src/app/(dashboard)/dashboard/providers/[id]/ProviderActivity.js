@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { Badge, Button, Card, DataTable, Drawer, PageTabs, Pagination, StatusBadge } from "@/shared/components";
 import useDashboardData from "@/app/(dashboard)/dashboard/command-center/useDashboardData";
@@ -16,11 +16,18 @@ function tokenValue(detail, key) {
   return Number(detail?.tokens?.[key]) || 0;
 }
 
+const HISTORY_PAGE_SIZE = 50;
+
 function historyStatus(detail) {
-  const status = String(detail?.status || "unknown").toLowerCase();
-  if (["success", "completed", "ok"].includes(status)) return { status: "ready", label: status };
-  if (["error", "failed", "failure"].includes(status)) return { status: "error", label: status };
-  return { status: "stale", label: status };
+  const raw = String(detail?.status ?? "").trim();
+  const status = raw.toLowerCase();
+  const code = Number.parseInt(status, 10);
+  if (Number.isFinite(code)) return code >= 400
+    ? { status: "error", label: `Error ${code}` }
+    : { status: "ok", label: "OK" };
+  if (["ok", "success", "completed", "done", "finished"].includes(status)) return { status: "ok", label: "OK" };
+  if (["error", "failed", "failure", "aborted", "canceled", "cancelled", "timeout", "rate_limit"].includes(status)) return { status: "error", label: "Error" };
+  return { status: "stale", label: raw || "Unknown" };
 }
 
 export default function ProviderActivity({ providerId }) {
@@ -31,6 +38,8 @@ export default function ProviderActivity({ providerId }) {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
   const [now, setNow] = useState(() => Date.now());
+  const pageRef = useRef(1);
+  const loadSeqRef = useRef(0);
   const { snapshot, connection, serverNow } = useDashboardData();
   const requests = useMemo(() => flattenMonitoringSnapshot(snapshot), [snapshot]);
   const liveRequests = useMemo(
@@ -38,53 +47,39 @@ export default function ProviderActivity({ providerId }) {
     [requests, providerId],
   );
 
-  const loadHistory = useCallback(async (page = 1, pageSize = 50) => {
+  const loadHistory = useCallback(async (page = pageRef.current, { silent = false } = {}) => {
+    const targetPage = Math.max(1, Number(page) || 1);
+    const seq = ++loadSeqRef.current;
     try {
-      setLoading(true);
-      const response = await fetch(`/api/usage/request-details?provider=${encodeURIComponent(providerId)}&page=${page}&pageSize=${pageSize}`, { cache: "no-store" });
+      if (!silent) setLoading(true);
+      const response = await fetch(`/api/usage/request-details?provider=${encodeURIComponent(providerId)}&page=${targetPage}&pageSize=${HISTORY_PAGE_SIZE}`, { cache: "no-store" });
       const data = await response.json();
+      if (seq !== loadSeqRef.current) return;
       if (!response.ok) throw new Error(data.error || "Failed to load provider activity");
+      pageRef.current = data.pagination?.page || targetPage;
       setHistory(data.details || []);
       setPagination(data.pagination || null);
       setError("");
     } catch (loadError) {
-      setError(loadError.message || "Failed to load provider activity");
+      if (seq === loadSeqRef.current) setError(loadError.message || "Failed to load provider activity");
     } finally {
-      setLoading(false);
+      if (!silent && seq === loadSeqRef.current) setLoading(false);
     }
   }, [providerId]);
 
   useEffect(() => {
-    let active = true;
-    const load = async () => {
-      try {
-        const response = await fetch(`/api/usage/request-details?provider=${encodeURIComponent(providerId)}&page=1&pageSize=50`, { cache: "no-store" });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Failed to load provider activity");
-        if (!active) return;
-        setHistory(data.details || []);
-        setPagination(data.pagination || null);
-        setError("");
-      } catch (loadError) {
-        if (active) setError(loadError.message || "Failed to load provider activity");
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    load();
-    const refresh = setInterval(load, 60000);
-    return () => { active = false; clearInterval(refresh); };
-  }, [providerId]);
+    pageRef.current = 1;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadHistory(1);
+    const refresh = setInterval(() => loadHistory(pageRef.current, { silent: true }), 60000);
+    return () => clearInterval(refresh);
+  }, [loadHistory]);
 
   const handlePageChange = useCallback((page) => {
     if (pagination && page >= 1 && page <= pagination.totalPages) {
-      loadHistory(page, pagination.pageSize);
+      loadHistory(page);
     }
   }, [pagination, loadHistory]);
-
-  const handlePageSizeChange = useCallback((pageSize) => {
-    loadHistory(1, pageSize);
-  }, [loadHistory]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(serverNow()), 1000);
@@ -95,6 +90,7 @@ export default function ProviderActivity({ providerId }) {
     { key: "received", label: "Received", render: (request) => <span className="whitespace-nowrap font-mono text-[10px] text-text-muted">{formatClock(request.startTime)}</span> },
     { key: "key", label: "API key", render: (request) => <div className="max-w-[150px]"><div className="truncate text-[10px] text-text-main">{request.keyName}</div><div className="truncate font-mono text-[9px] text-text-subtle">{request.maskedKey || "local"}</div></div> },
     { key: "model", label: "Requested → routed", render: (request) => <div className="max-w-[320px]"><div className="truncate font-mono text-[10px] text-text-muted">{request.clientModel || "—"}</div><div className="mt-0.5 truncate font-mono text-[10px] text-brand-400">{formatRequestModel(request)}</div></div> },
+    { key: "status", label: "Status", render: (request) => request.status === "error" || request.error ? <StatusBadge status="error" label="Error" /> : request.status === "completed" || request.endTime ? <StatusBadge status="ok" label="OK" /> : <span className="text-[10px] text-text-muted">In progress</span> },
     { key: "stage", label: "Stage", render: (request) => { const tone = getRequestTone(request, now); return <span className="inline-flex items-center gap-1 text-[10px]" style={{ color: tone.color }}><span className="material-symbols-outlined text-[14px]">{tone.icon}</span>{tone.label}</span>; } },
     { key: "elapsed", label: "Elapsed", className: "text-right", render: (request) => <span className="font-mono text-[10px] text-text-muted">{formatDuration((request.endTime || now) - request.startTime)}</span> },
     { key: "actions", label: "", className: "text-right", render: (request) => <Button size="xs" variant="ghost" icon="timeline" onClick={(event) => { event.stopPropagation(); setSelected({ type: "live", data: request }); }}>Inspect</Button> },
@@ -123,7 +119,7 @@ export default function ProviderActivity({ providerId }) {
         />
         <div className="flex items-center gap-2">
           <Badge variant={connection === "live" ? "success" : "warning"} size="sm" dot>{connection}</Badge>
-          {view === "history" ? <Button size="sm" variant="secondary" icon="refresh" onClick={loadHistory}>Refresh</Button> : null}
+          {view === "history" ? <Button size="sm" variant="secondary" icon="refresh" onClick={() => loadHistory()}>Refresh</Button> : null}
         </div>
       </div>
 
@@ -152,14 +148,16 @@ export default function ProviderActivity({ providerId }) {
             emptyTitle="No persistent request details"
             emptyDescription="Enable observability and send a request through this provider to populate the history."
           />
-          {pagination && pagination.totalPages > 1 && (
-            <Pagination
-              currentPage={pagination.page}
-              pageSize={pagination.pageSize}
-              totalItems={pagination.totalItems}
-              onPageChange={handlePageChange}
-              onPageSizeChange={handlePageSizeChange}
-            />
+          {pagination && pagination.totalItems > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <Pagination
+                currentPage={pagination.page}
+                pageSize={pagination.pageSize}
+                totalItems={pagination.totalItems}
+                onPageChange={handlePageChange}
+              />
+              <span className="shrink-0 pr-2 text-xs text-text-muted">{HISTORY_PAGE_SIZE}/page</span>
+            </div>
           )}
           <p className="text-[9px] text-text-subtle">Payloads are redacted by the API. Historical entries without a retained trace show metadata only.</p>
         </>
@@ -195,7 +193,7 @@ export default function ProviderActivity({ providerId }) {
             <Detail label="Timestamp" value={selected.data.timestamp ? new Date(selected.data.timestamp).toLocaleString() : "—"} />
             <Detail label="Model" value={selected.data.model} mono />
             <Detail label="Provider" value={selected.data.provider || providerId} />
-            <Detail label="Status" value={selected.data.status || "unknown"} />
+            <Detail label="Status" value={historyStatus(selected.data).label} />
             <Detail label="Connection ID" value={selected.data.connectionId || "—"} mono />
             <Detail label="Input tokens" value={tokenValue(selected.data, "prompt_tokens").toLocaleString()} />
             <Detail label="Output tokens" value={tokenValue(selected.data, "completion_tokens").toLocaleString()} />

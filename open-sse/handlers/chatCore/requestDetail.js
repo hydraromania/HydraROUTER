@@ -118,7 +118,7 @@ export function saveUsageStats({
   provider, model, tokens, connectionId, apiKey, endpoint, status = "ok",
   comboName = null, strategy = null, statusCode = null, errorType = null,
   ttftMs = null, latencyMs = null, attemptCount = 1, failoverFrom = null,
-  stream = false, requestId = null, label = "USAGE", silent = false,
+  stream = false, requestId = null, exitIp = null, exitVia = null, label = "USAGE", silent = false,
 }) {
   const isError = (status && status !== "ok" && status !== "success") || (Number(statusCode) >= 400);
   const safeTokens = tokens && typeof tokens === "object" ? tokens : null;
@@ -161,5 +161,7 @@ export function saveUsageStats({
     failoverFrom: failoverFrom || null,
     stream: Boolean(stream),
     requestId: requestId || null,
+    exitIp: exitIp || null,
+    exitVia: exitVia || null,
   }).catch(() => {});
 }

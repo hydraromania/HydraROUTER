@@ -185,9 +185,12 @@ export default function RateLimitsTable({ providerId }) {
     setTesting((prev) => ({ ...prev, [key]: true }));
     try {
       const alias = getProviderAlias(providerId);
+      const isProxy = String(row.keyId).startsWith("proxy:");
+      const connectionId = isProxy ? null : row.keyId; // Internal ping doesn't support proxyId pin yet
+
       const res = await fetch("/api/models/test", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: `${alias}/${row.modelId}`, kind: "llm", connectionId: row.keyId }),
+        body: JSON.stringify({ model: `${alias}/${row.modelId}`, kind: "llm", connectionId }),
       });
       const data = await res.json();
       if (data.ok) notify.success(`Test OK: ${row.modelId}`);
@@ -291,7 +294,12 @@ export default function RateLimitsTable({ providerId }) {
               return (
                 <tr key={`${row.modelId}:${row.keyId}`} className="border-t border-border/50 opacity-0 fade-in" style={{ animationDelay: `${Math.min(rowIndex * 35, 180)}ms` }}>
                   <td className="p-3" title={row.quotaMessage || ""}>
-                    <div>{row.connectionName}{row.quotaStrikes > 0 ? <span className="ml-1 text-text-muted">({row.quotaStrikes}✗)</span> : null}</div>
+                    <div className="flex items-center gap-1.5">
+                      {String(row.keyId).startsWith("proxy:") && <span className="material-symbols-outlined text-[14px] text-text-muted">vpn_lock</span>}
+                      {row.keyId === "noauth" && <span className="material-symbols-outlined text-[14px] text-text-muted">lan</span>}
+                      <span className="font-medium">{row.connectionName}</span>
+                      {row.quotaStrikes > 0 ? <span className="ml-1 text-text-muted">({row.quotaStrikes}✗)</span> : null}
+                    </div>
                     {row.quotaMessage ? <div className="max-w-64 truncate text-[10px] text-text-muted">{row.quotaMessage}</div> : null}
                     {row.paceIntervalMs ? (
                       <div className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] text-text-muted" title="Current adaptive request pacing for this key">

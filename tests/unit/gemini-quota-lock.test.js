@@ -102,13 +102,24 @@ describe("markAccountUnavailable Gemini quota locks", () => {
     expect(new Date(update["modelLock_gpt-test"]).getTime()).toBeLessThan(Date.now() + 60 * 1000);
   });
 
-  it("manually blocks a Gemini key for the model on 404 instead of a short cooldown", async () => {
+  it("manually blocks a Gemini key+model only after 5 404s", async () => {
     const model = "gemini-3.8-pro";
-    const result = await markAccountUnavailable("lock-conn", 404, "models/gemini-3.8-pro is not found", "gemini", model);
 
+    for (let i = 1; i <= 4; i++) {
+      const result = await markAccountUnavailable("lock-conn", 404, "models/gemini-3.8-pro is not found", "gemini", model);
+      expect(result.shouldFallback).toBe(true);
+      expect(mockDb.updateManualBlockUntil).not.toHaveBeenCalled();
+    }
+    expect(mockDb.updateProviderConnection).toHaveBeenCalledTimes(4);
+
+    const result = await markAccountUnavailable("lock-conn", 404, "models/gemini-3.8-pro is not found", "gemini", model);
     expect(result).toEqual({ shouldFallback: true, cooldownMs: 0 });
     expect(mockDb.updateManualBlockUntil).toHaveBeenCalledWith("lock-conn", model, "gemini", 4102444800000);
-    expect(mockDb.updateProviderConnection).not.toHaveBeenCalled();
+    expect(mockDb.updateProviderConnection).toHaveBeenCalledTimes(4);
+
+    expect(await rateLimitTracker.checkLimit("lock-conn", model, "gemini")).toMatchObject({ allowed: false, reason: "manual block" });
+    expect((await rateLimitTracker.checkLimit("other-conn", model, "gemini")).allowed).toBe(true);
+    expect((await rateLimitTracker.checkLimit("lock-conn", "gemini-3.8-other", "gemini")).allowed).toBe(true);
   });
 
   it("keeps non-Google 404 locks as cooldowns", async () => {

@@ -186,7 +186,7 @@ export function parseSSEToOpenAIResponse(rawSSE, fallbackModel) {
  * Handle case: provider forced streaming but client wants JSON.
  * Supports both Codex/Responses API SSE and standard Chat Completions SSE.
  */
-export async function handleForcedSSEToJson({ providerResponse, sourceFormat, targetFormat, provider, model, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, customToolNames, toolNameMap, trackDone, appendLog, reqTag, log, comboName = null, strategy = null, requestId = null }) {
+export async function handleForcedSSEToJson({ providerResponse, sourceFormat, targetFormat, provider, model, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, customToolNames, toolNameMap, trackDone, appendLog, reqTag, log, comboName = null, strategy = null, requestId = null, exitIp = null, exitVia = null }) {
   const contentType = providerResponse.headers.get("content-type") || "";
   const isSSE = contentType.includes("text/event-stream") || (contentType === "" && isResponsesProvider(provider));
   if (!isSSE) return null; // not handled here
@@ -216,7 +216,7 @@ export async function handleForcedSSEToJson({ providerResponse, sourceFormat, ta
         provider, model, tokens: usage, connectionId, apiKey,
         endpoint: clientRawRequest?.endpoint, comboName, strategy,
         statusCode: 200, latencyMs: totalLatencyMs,
-        stream: Boolean(stream), requestId, silent: true,
+        stream: Boolean(stream), requestId, exitIp, exitVia, silent: true,
       });
       if (log?.line) log.line(reqTag, "📊", formatDoneLine({ usage, latency: { total: totalLatencyMs } }));
 

@@ -234,7 +234,7 @@ export function translateNonStreamingResponse(responseBody, targetFormat, source
 /**
  * Handle non-streaming response from provider.
  */
-export async function handleNonStreamingResponse({ providerResponse, provider, model, sourceFormat, targetFormat, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, reqLogger, toolNameMap, customToolNames, trackDone, appendLog, pxpipe, reqTag, log, comboName = null, strategy = null, requestId = null }) {
+export async function handleNonStreamingResponse({ providerResponse, provider, model, sourceFormat, targetFormat, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, reqLogger, toolNameMap, customToolNames, trackDone, appendLog, pxpipe, reqTag, log, comboName = null, strategy = null, requestId = null, exitIp = null, exitVia = null }) {
   trackDone();
   const contentType = providerResponse.headers.get("content-type") || "";
   let responseBody;
@@ -292,7 +292,7 @@ export async function handleNonStreamingResponse({ providerResponse, provider, m
     provider, model, tokens: usage, connectionId, apiKey,
     endpoint: clientRawRequest?.endpoint, comboName, strategy,
     statusCode: 200, latencyMs: totalLatencyMs,
-    stream: Boolean(stream), requestId, silent: true,
+    stream: Boolean(stream), requestId, exitIp, exitVia, silent: true,
   });
   if (log?.line) log.line(reqTag, "📊", formatDoneLine({ usage, latency: { total: totalLatencyMs } }));
 

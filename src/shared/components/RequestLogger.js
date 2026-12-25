@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, DataTable, Pagination, Toggle } from "@/shared/components";
 
+import { getExitIpPresentation } from "@/app/(dashboard)/dashboard/command-center/dashboardUtils";
+
 const PAGE_SIZE = 50;
 
 const fmtNum = (n) => Number(n || 0).toLocaleString();
@@ -120,13 +122,35 @@ export default function RequestLogger() {
     },
     {
       key: "provider",
-      label: "Provider",
-      render: (row) => <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9px] uppercase text-text-muted">{row.provider}</span>,
+      label: "Provider / Exit",
+      render: (row) => {
+        const exit = getExitIpPresentation(row);
+        return (
+          <div className="flex flex-col gap-1">
+            <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9px] uppercase text-text-muted self-start">{row.provider}</span>
+            {exit && (
+              <span className="flex items-center gap-1 text-[9px] text-text-muted" title={exit.title}>
+                <span className="material-symbols-outlined text-[12px]">{exit.via === "direct" ? "lan" : "vpn_lock"}</span>
+                <span className="truncate max-w-[80px]">{exit.label}</span>
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "account",
       label: "Account",
-      render: (row) => <span className="block max-w-[160px] truncate text-[10px] text-text-muted" title={row.account}>{row.account}</span>,
+      render: (row) => (
+        <div className="max-w-[160px]">
+          <span className="block truncate text-[10px] text-text-main font-medium" title={row.account}>{row.account}</span>
+          {row.connectionId && (
+            <div className="truncate font-mono text-[9px] text-text-muted opacity-70">
+              {row.connectionId.slice(0, 8)}...
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       key: "input",
@@ -164,7 +188,8 @@ export default function RequestLogger() {
       label: "Status",
       render: (row) => {
         const meta = getStatusMeta(row);
-        return <Badge variant={meta.variant} size="sm" dot title={row.errorType || undefined}>{meta.label}</Badge>;
+        const title = [row.errorType, row.statusCode].filter(Boolean).join(" · ") || undefined;
+        return <Badge variant={meta.variant} size="sm" dot title={title}>{meta.label}</Badge>;
       },
     },
   ];

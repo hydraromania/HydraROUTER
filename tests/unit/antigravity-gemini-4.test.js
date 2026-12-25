@@ -13,6 +13,11 @@ const byId = (id) => ag.find((m) => m.id === id);
 
 describe("Gemini 4 family in antigravity registry", () => {
   const expected = [
+    ["gemini-helium", "gemini-helium-high(high)"],
+    ["gemini-helium-low", "gemini-helium-low(low)"],
+    ["gemini-helium-medium", "gemini-helium-medium(medium)"],
+    ["gemini-helium-high", "gemini-helium-high(high)"],
+    ["gemini-helium-xhigh", "gemini-helium-xhigh(xhigh)"],
     ["gemini-4-neon", "gemini-4-neon-high(high)"],
     ["gemini-4-neon-low", "gemini-4-neon-low(low)"],
     ["gemini-4-neon-medium", "gemini-4-neon-medium(medium)"],
@@ -57,6 +62,17 @@ describe("Gemini 4 capabilities", () => {
     expect(getThinkingLevels("antigravity", "gemini-4-neon-high")).toEqual(["low", "medium", "high", "xhigh"]);
   });
 
+  it("helium models get 1M context, gemini-level thinking, and xhigh advertised", () => {
+    for (const id of ["gemini-helium", "gemini-helium-low", "gemini-helium-medium", "gemini-helium-high", "gemini-helium-xhigh"]) {
+      const caps = getCapabilitiesForModel("antigravity", id);
+      expect(caps.contextWindow).toBe(1048576);
+      expect(caps.thinkingFormat).toBe("gemini-level");
+      expect(caps.thinkingCanDisable).toBe(false);
+      expect(caps.reasoning).toBe(true);
+    }
+    expect(getThinkingLevels("antigravity", "gemini-helium-xhigh")).toEqual(["low", "medium", "high", "xhigh"]);
+  });
+
   it("hydrogen models get 1M context and xhigh advertised", () => {
     const caps = getCapabilitiesForModel("antigravity", "gemini-4-hydrogen-high");
     expect(caps.contextWindow).toBe(1048576);
@@ -72,6 +88,9 @@ describe("Gemini 4 capabilities", () => {
 
 describe("Gemini 4 upstream id resolution", () => {
   it("resolves xhigh tier variants (direct ids and parenthesized suffix)", () => {
+    expect(getModelUpstreamId("ag", "gemini-helium")).toBe("gemini-helium-high(high)");
+    expect(getModelUpstreamId("ag", "gemini-helium(xhigh)")).toBe("gemini-helium-xhigh(xhigh)");
+    expect(getModelUpstreamId("ag", "gemini-helium-xhigh")).toBe("gemini-helium-xhigh(xhigh)");
     expect(getModelUpstreamId("ag", "gemini-4-neon-xhigh")).toBe("gemini-4-neon-xhigh(xhigh)");
     expect(getModelUpstreamId("ag", "gemini-4-hydrogen(xhigh)")).toBe("gemini-4-hydrogen-xhigh(xhigh)");
     expect(getModelUpstreamId("ag", "gemini-4-hydrogen-xhigh")).toBe("gemini-4-hydrogen-xhigh(xhigh)");
@@ -84,6 +103,13 @@ describe("Gemini 4 thinking levels on the wire", () => {
   const makeBody = (model) => ({
     model: stripThinkingSuffix(model),
     request: { contents: [{ role: "user", parts: [{ text: "hello" }] }], generationConfig: {} },
+  });
+
+  it("passes xhigh through for helium (advertised level)", () => {
+    const body = makeBody("gemini-helium-xhigh(xhigh)");
+    applyThinking("antigravity", "gemini-helium-xhigh(xhigh)", body, "antigravity");
+    expect(body.request.generationConfig.thinkingConfig.thinkingLevel).toBe("xhigh");
+    expect(body.request.generationConfig.thinkingConfig.includeThoughts).toBe(true);
   });
 
   it("passes xhigh through for neon (advertised level)", () => {
@@ -130,6 +156,7 @@ describe("Gemini 4 thinking levels on the wire", () => {
 
 describe("Gemini 4 pricing entries", () => {
   it.each([
+    "gemini-helium", "gemini-helium-low", "gemini-helium-medium", "gemini-helium-high", "gemini-helium-xhigh",
     "gemini-4-neon", "gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh",
     "gemini-4-hydrogen", "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
     "gemini-4-carbon", "gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high",

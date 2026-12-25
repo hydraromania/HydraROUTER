@@ -53,6 +53,10 @@ const PROVIDER_MODELS = {
     { id: "glm-4.7" },
   ],
   ag: [
+    { id: "gemini-helium-high" },
+    { id: "gemini-helium-medium" },
+    { id: "gemini-helium-low" },
+    { id: "gemini-helium-xhigh" },
     { id: "gemini-4-neon-high" },
     { id: "gemini-4-neon-medium" },
     { id: "gemini-4-neon-low" },

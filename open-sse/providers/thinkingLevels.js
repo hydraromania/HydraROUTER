@@ -43,7 +43,8 @@ const CLAUDE_NO_XHIGH = ["none", "low", "medium", "high", "max"];
 const PATTERN_THINKING = [
   // NVIDIA NIM qwen4 accepts reasoning_effort none|low|high|xhigh; minimal/medium/max 400.
   { provider: "nvidia", pattern: "*qwen4-35b-a3b*", levels: ["none", "low", "high", "xhigh"] },
-  // Gemini 4 Neon/Hydrogen add a 4th "Extra" level (xhigh). Listed before the generic gemini-4 rule.
+  // Gemini Helium / 4 Neon / Hydrogen add a 4th "Extra" level (xhigh). Listed before the generic gemini-4 rule.
+  { pattern: "*gemini-helium*", levels: ["low", "medium", "high", "xhigh"] },
   { pattern: "*gemini-4-neon*", levels: ["low", "medium", "high", "xhigh"] },
   { pattern: "*gemini-4-hydrogen*", levels: ["low", "medium", "high", "xhigh"] },
   // Gemini 4 (Argon/Carbon) and Gemini 3.8 reject "minimal" with 400 — LOW is the floor; cannot disable thinking.

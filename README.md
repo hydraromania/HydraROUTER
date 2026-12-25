@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./images/HydraROUTER.png?1" alt="HydraROUTER Dashboard" width="800"/>
+  <img src="https://github.com/hydraromania/HydraROUTER/raw/main/images/HydraROUTER.png?1" alt="HydraROUTER Dashboard" width="800"/>
   
   # HydraROUTER - FREE AI Router & Token Saver
   
@@ -80,7 +80,7 @@ Result: Never stop coding, minimal cost + 20-40% token savings via RTK
 - **Fusion Combo UI**: Advanced combo fallback strategies with visual configuration.
 
 <div align="center">
-  <img src="./images/fusion-combo-ui.png" alt="Fusion Combo UI v1.3" width="800"/>
+  <img src="https://github.com/hydraromania/HydraROUTER/raw/main/images/fusion-combo-ui.png" alt="Fusion Combo UI v1.3" width="800"/>
 </div>
 
 ---

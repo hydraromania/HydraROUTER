@@ -103,16 +103,55 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       const settings = await getSettings();
       const override = (settings.providerStrategies || {})[providerId] || {};
       const strategy = override.rotateStrategy || "none";
+      const allPools = await getProxyPools({ isActive: true });
+      const activePools = allPools.filter((p) => String(p.proxyUrl || "").trim());
+
+      // OpenCode rotates exits by proxy IP: treat each active pool as a rate-limit key
+      // so blocked/exhausted IPs are skipped during rotation and fallback.
       let pickedId = override.proxyPoolId || null;
-      if (strategy !== "none") {
-        const allPools = await getProxyPools({ isActive: true });
-        const poolIds = allPools.filter(p => String(p.proxyUrl || "").trim()).map(p => p.id);
-        pickedId = pickProxyPoolId(poolIds, strategy, providerId);
+      let pickedPool = pickedId ? activePools.find((p) => p.id === pickedId) : null;
+      if (providerId === "opencode" && (strategy !== "none" || activePools.length > 0)) {
+        const candidates = strategy !== "none" ? activePools : (pickedPool ? [pickedPool] : activePools);
+        const available = [];
+        const localLimitChecks = new Map();
+        for (const pool of candidates) {
+          const virtualId = `proxy:${pool.id}`;
+          if (excludeSet.has(virtualId)) continue;
+          const check = await checkConnectionLimit(virtualId, providerId, model);
+          if (check && !check.allowed) {
+            localLimitChecks.set(virtualId, check);
+            continue;
+          }
+          available.push(pool);
+        }
+        if (candidates.length > 0 && available.length === 0) {
+          const firstLimit = localLimitChecks.values().next().value;
+          const retryAfter = firstLimit?.retryAfterMs > 0 ? new Date(Date.now() + firstLimit.retryAfterMs).toISOString() : null;
+          return {
+            allRateLimited: true,
+            retryAfter,
+            retryAfterHuman: retryAfter ? formatRetryAfter(retryAfter) : "rate limited",
+            lastError: firstLimit?.reason || "All proxy exit IPs unavailable",
+            lastErrorCode: 429,
+          };
+        }
+        pickedId = strategy !== "none"
+          ? pickProxyPoolId(available.map((p) => p.id), strategy, providerId)
+          : available[0]?.id || pickedId;
+        pickedPool = available.find((p) => p.id === pickedId) || pickedPool;
+      } else if (strategy !== "none") {
+        pickedId = pickProxyPoolId(activePools.map((p) => p.id), strategy, providerId);
+        pickedPool = activePools.find((p) => p.id === pickedId) || null;
       }
+
       const resolvedProxy = await resolveConnectionProxyConfig({ proxyPoolId: pickedId || "" });
+      const virtualId = pickedId ? `proxy:${pickedId}` : "noauth";
+      const pickedName = pickedPool?.name || pickedId || "Public";
+
       return {
-        id: "noauth",
-        connectionName: "Public",
+        id: virtualId,
+        connectionId: virtualId,
+        connectionName: pickedName,
         isActive: true,
         accessToken: "public",
         providerSpecificData: {
@@ -341,6 +380,22 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
  */
 export async function markAccountUnavailable(connectionId, status, errorText, provider = null, model = null, resetsAtMs = null, isCombo = false) {
   if (!connectionId || connectionId === "noauth") return { shouldFallback: false, cooldownMs: 0 };
+  const providerId = resolveProviderId(provider);
+
+  // Virtual proxy-IP keys (e.g. OpenCode) live in rateLimits, not providerConnections.
+  if (String(connectionId).startsWith("proxy:")) {
+    if (Number(status) === 429 && provider) {
+      const hit = await rateLimitTracker.recordRateLimitHit(connectionId, model || "__all__", providerId, {
+        status: Number(status),
+        message: errorText,
+        retryAfterSec: resetsAtMs && resetsAtMs > Date.now() ? Math.ceil((resetsAtMs - Date.now()) / 1000) : undefined,
+      }).catch(() => null);
+      return { shouldFallback: true, cooldownMs: hit?.cooldownMs || 0 };
+    }
+    const { shouldFallback, cooldownMs } = checkFallbackError(status, errorText, 0, providerId);
+    return { shouldFallback, cooldownMs: cooldownMs || 0 };
+  }
+
   const connections = await getProviderConnections({ provider });
   const conn = connections.find(c => c.id === connectionId);
   const backoffLevel = conn?.backoffLevel || 0;
@@ -350,16 +405,17 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
 
   // Record the 429 against the model tracker for every handler. Google-family
   // quota errors get a strike-based cooldown (short retries, then daily reset).
-  const providerId = resolveProviderId(provider);
 
   // A Gemini-family key can be valid while lacking access to a specific model;
-  // upstream answers 404. Block that connection only for this model until the
-  // user unblocks it, instead of retrying the same key after a short cooldown.
+  // upstream answers 404. After repeated 404s for the same key+model, block that
+  // pair permanently (until the user unblocks it), not the whole model.
   if (Number(status) === 404 && model && isGoogleFamilyProvider(providerId)) {
-    await rateLimitTracker.recordManualBlock(connectionId, model, providerId);
-    const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
-    log.warn("AUTH", `${connName} manually blocked for ${model} after 404`);
-    return { shouldFallback: true, cooldownMs: 0 };
+    const { blocked, count404 } = await rateLimitTracker.recordNotFound(connectionId, model, providerId);
+    if (blocked) {
+      const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
+      log.warn("AUTH", `${connName} manually blocked for ${model} after ${count404} 404s`);
+      return { shouldFallback: true, cooldownMs: 0 };
+    }
   }
 
   const quotaHit = Number(status) === 429 && provider
@@ -428,7 +484,7 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
  * @param {string|null} model - model that succeeded
  */
 export async function clearAccountError(connectionId, currentConnection, model = null) {
-  if (!connectionId || connectionId === "noauth") return;
+  if (!connectionId || connectionId === "noauth" || String(connectionId).startsWith("proxy:")) return;
   const conn = currentConnection._connection || currentConnection;
   const now = Date.now();
   const allLockKeys = Object.keys(conn).filter(k => k.startsWith("modelLock_"));

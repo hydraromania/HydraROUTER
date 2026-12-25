@@ -43,6 +43,10 @@ export const TRANSIENT_COOLDOWN_MS = 30 * 1000;
 // Hard cap for provider-reported rate limit cooldown (e.g. codex resets_at can be 5-6h)
 export const MAX_RATE_LIMIT_COOLDOWN_MS = 30 * 60 * 1000;
 
+// A Gemini-family key that keeps answering 404 for the same model is treated
+// as lacking access to that model and permanently blocked for that key+model.
+export const MODEL_NOT_FOUND_BLOCK_THRESHOLD = 5;
+
 // Google/Gemini RESOURCE_EXHAUSTED usually arrives without RetryInfo, so the
 // router cannot tell an exhausted daily quota from a per-minute burst. Retry
 // briefly for the first strikes; only promote to a daily cooldown once the
