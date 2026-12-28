@@ -1,6 +1,6 @@
 {
   "name": "HydraROUTER-app",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "description": "HydraROUTER web dashboard",
   "private": true,
   "scripts": {
