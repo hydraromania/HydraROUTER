@@ -10,6 +10,7 @@ import { useModelCaps } from "@/shared/hooks/useModelCaps";
 import { getJson } from "@/shared/utils/request";
 import { consumeSSE, fetchEventStream } from "@/shared/utils/sse";
 import { trimMessagesForContext } from "@/shared/utils/chatContext";
+import ModelPickerModal from "./ModelPickerModal";
 
 const requestFrame = (callback) => (
   typeof globalThis.requestAnimationFrame === "function"
@@ -388,6 +389,8 @@ export default function BasicChatPageClient() {
   const [editingMessageId, setEditingMessageId] = useState("");
   const [editingDraft, setEditingDraft] = useState("");
   const [copiedMessageId, setCopiedMessageId] = useState("");
+  const [modelModalOpen, setModelModalOpen] = useState(false);
+  const [availability, setAvailability] = useState([]);
   const fileInputRef = useRef(null);
   const abortRef = useRef(null);
   const initializedRef = useRef(false);
@@ -509,6 +512,20 @@ export default function BasicChatPageClient() {
       cancelled = true;
     };
   }, []);
+
+  // Model availability (cooldowns/outages), refreshed each time the picker opens.
+  useEffect(() => {
+    if (!modelModalOpen) return undefined;
+    let cancelled = false;
+    getJson("/api/models/availability", { cache: "no-store" })
+      .then((data) => {
+        if (!cancelled) setAvailability(Array.isArray(data?.models) ? data.models : []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [modelModalOpen]);
 
   const modelIndex = useMemo(() => {
     const map = new Map();
@@ -1418,15 +1435,16 @@ export default function BasicChatPageClient() {
                         <span className="material-symbols-outlined text-[18px]">attach_file</span>
                       </button>
                       <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleAttachFiles} />
-                      <Select
-                        value={activeModelId}
-                        onChange={(event) => handleSelectModel(event.target.value)}
-                        options={modelOptions}
-                        placeholder="Model"
+                      <button
+                        type="button"
+                        onClick={() => setModelModalOpen(true)}
                         disabled={!activeProviderGroup || editingMessageId}
-                        className="w-auto min-w-[150px] max-w-xs"
-                        selectClassName="py-1 px-2 text-[11px]"
-                      />
+                        title={activeModel?.requestModel || "Select model"}
+                        className="flex items-center gap-1 rounded-[10px] bg-surface-2 py-1 pl-2 pr-1.5 text-[11px] text-text-main transition hover:ring-2 hover:ring-brand-500/30 disabled:opacity-50"
+                      >
+                        <span className="max-w-[9rem] truncate">{activeModel?.name || "Model"}</span>
+                        <span className="material-symbols-outlined text-[14px] text-text-muted">expand_more</span>
+                      </button>
                       <div className="flex items-end gap-0.5">
                         {isSending ? (
                           <button type="button" onClick={handleStop} className="p-1 text-text-main bg-border-subtle hover:bg-border transition rounded h-7 w-7 flex items-center justify-center">
@@ -1518,7 +1536,14 @@ export default function BasicChatPageClient() {
             </div>
             <div className="space-y-2">
               <p className="text-xs font-medium text-text-main">Model</p>
-              <Select value={activeModelId} onChange={(event) => handleSelectModel(event.target.value)} options={modelOptions} className="w-full" />
+              <button
+                type="button"
+                onClick={() => setModelModalOpen(true)}
+                className="flex w-full items-center justify-between gap-2 rounded-[10px] bg-surface-2 px-3 py-2 text-sm text-text-main transition hover:ring-2 hover:ring-brand-500/30"
+              >
+                <span className="truncate">{activeModel?.name || "Select model"}</span>
+                <span className="material-symbols-outlined text-[18px] text-text-muted">expand_more</span>
+              </button>
             </div>
             <Card padding="sm" className="border border-border bg-surface-2">
               <div className="space-y-3">
@@ -1538,6 +1563,18 @@ export default function BasicChatPageClient() {
           </aside>
         </div>
       ) : null}
+
+      <ModelPickerModal
+        isOpen={modelModalOpen}
+        onClose={() => setModelModalOpen(false)}
+        groups={providerGroups}
+        availability={availability}
+        currentModelId={activeModel?.id || ""}
+        onSelect={(modelId) => {
+          handleSelectModel(modelId);
+          setModelModalOpen(false);
+        }}
+      />
     </div>
   );
 }
