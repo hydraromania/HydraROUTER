@@ -3,6 +3,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { Badge, Button, Card, Input, Select, StatusBadge } from "@/shared/components";
+import ProviderIcon from "@/shared/components/ProviderIcon";
 import { cn } from "@/shared/utils/cn";
 import { getModelsByProviderId } from "@/shared/constants/models";
 import { isAnthropicCompatibleProvider, isOpenAICompatibleProvider } from "@/shared/constants/providers";
@@ -391,6 +392,8 @@ export default function BasicChatPageClient() {
   const [copiedMessageId, setCopiedMessageId] = useState("");
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [availability, setAvailability] = useState([]);
+  const [pickerProviders, setPickerProviders] = useState({});
+  const [pickerLoaded, setPickerLoaded] = useState(false);
   const fileInputRef = useRef(null);
   const abortRef = useRef(null);
   const initializedRef = useRef(false);
@@ -541,18 +544,72 @@ export default function BasicChatPageClient() {
     return map;
   }, [providerGroups]);
 
+  // Same catalog route the live-request reroute modal uses: active providers
+  // and their models — no per-connection (key) catalogs involved.
+  useEffect(() => {
+    let cancelled = false;
+    getJson("/api/monitoring/internal-models", { cache: "no-store" })
+      .then((data) => {
+        if (!cancelled) setPickerProviders(data?.providers || {});
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setPickerLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const pickerGroups = useMemo(() => {
+    const fromRoute = Object.values(pickerProviders)
+      .filter((provider) => provider?.models?.length > 0)
+      .map((provider) => ({
+        providerId: provider.id,
+        providerName: provider.name || provider.id,
+        models: provider.models.map((model) => ({
+          id: model.value,
+          requestModel: model.value,
+          name: model.name,
+          providerId: provider.id,
+          providerName: provider.name || provider.id,
+        })),
+      }))
+      .sort((a, b) => a.providerName.localeCompare(b.providerName));
+    // Route failed or empty — fall back to the connection-derived groups.
+    return fromRoute.length > 0 ? fromRoute : providerGroups;
+  }, [pickerProviders, providerGroups]);
+
+  const pickerIndex = useMemo(() => {
+    const map = new Map();
+    for (const group of pickerGroups) {
+      for (const model of group.models) map.set(model.id, model);
+    }
+    return map;
+  }, [pickerGroups]);
+
   const activeProviderGroup = useMemo(() => {
-    return providerGroups.find((group) => group.providerId === activeProviderId) || providerGroups[0] || null;
-  }, [providerGroups, activeProviderId]);
+    return providerGroups.find((group) => group.providerId === activeProviderId)
+      || pickerGroups.find((group) => group.providerId === activeProviderId)
+      || providerGroups[0]
+      || pickerGroups[0]
+      || null;
+  }, [providerGroups, pickerGroups, activeProviderId]);
 
   const activeModel = useMemo(() => {
-    if (activeModelId && modelIndex.has(activeModelId)) return modelIndex.get(activeModelId);
+    if (activeModelId) {
+      const direct = modelIndex.get(activeModelId) || pickerIndex.get(activeModelId);
+      if (direct) return direct;
+    }
     if (activeSessionId) {
       const session = sessions.find((item) => item.id === activeSessionId);
-      if (session?.modelId && modelIndex.has(session.modelId)) return modelIndex.get(session.modelId);
+      if (session?.modelId) {
+        const fromSession = modelIndex.get(session.modelId) || pickerIndex.get(session.modelId);
+        if (fromSession) return fromSession;
+      }
     }
     return activeProviderGroup?.models?.[0] || null;
-  }, [activeModelId, modelIndex, activeProviderGroup, sessions, activeSessionId]);
+  }, [activeModelId, modelIndex, pickerIndex, activeProviderGroup, sessions, activeSessionId]);
 
   const currentSession = useMemo(() => sessions.find((session) => session.id === activeSessionId) || null, [sessions, activeSessionId]);
   const currentMessages = useMemo(() => currentSession?.messages || [], [currentSession]);
@@ -566,10 +623,15 @@ export default function BasicChatPageClient() {
     });
   }, [sessions, historyQuery]);
   const canSend = !isSending && !!activeModel && (draft.trim().length > 0 || attachments.length > 0);
-  const providerOptions = useMemo(
-    () => providerGroups.map((group) => ({ value: group.providerId, label: group.providerName })),
-    [providerGroups]
-  );
+  const providerOptions = useMemo(() => {
+    const options = providerGroups.map((group) => ({ value: group.providerId, label: group.providerName }));
+    for (const group of pickerGroups) {
+      if (!options.some((option) => option.value === group.providerId)) {
+        options.push({ value: group.providerId, label: group.providerName });
+      }
+    }
+    return options;
+  }, [providerGroups, pickerGroups]);
   const modelOptions = useMemo(
     () => (activeProviderGroup?.models || []).map((model) => ({ value: model.id, label: model.name })),
     [activeProviderGroup]
@@ -621,19 +683,20 @@ export default function BasicChatPageClient() {
   }, [activeSessionId]);
 
   useEffect(() => {
-    if (!isHydrated || loadingData || initializedRef.current) return;
-    if (providerGroups.length === 0) return;
+    if (!isHydrated || loadingData || !pickerLoaded || initializedRef.current) return;
+    if (providerGroups.length === 0 && pickerGroups.length === 0) return;
 
-    const savedProvider = providerGroups.find((group) => group.providerId === activeProviderId) || providerGroups[0];
-    const savedModel = activeModelId && modelIndex.has(activeModelId)
-      ? modelIndex.get(activeModelId)
-      : savedProvider.models[0];
+    const savedProvider = providerGroups.find((group) => group.providerId === activeProviderId)
+      || pickerGroups.find((group) => group.providerId === activeProviderId)
+      || providerGroups[0]
+      || pickerGroups[0];
+    const savedModel = (activeModelId && (modelIndex.get(activeModelId) || pickerIndex.get(activeModelId)))
+      || savedProvider.models[0];
 
     if (sessions.length > 0) {
       const session = sessions.find((item) => item.id === activeSessionId) || sessions[0];
-      const sessionModel = session?.modelId && modelIndex.has(session.modelId)
-        ? modelIndex.get(session.modelId)
-        : savedModel;
+      const sessionModel = (session?.modelId && (modelIndex.get(session.modelId) || pickerIndex.get(session.modelId)))
+        || savedModel;
       initializedRef.current = true;
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setActiveSessionId(session.id);
@@ -659,7 +722,7 @@ export default function BasicChatPageClient() {
     setActiveSessionId(session.id);
     setActiveProviderId(savedProvider.providerId);
     setActiveModelId(savedModel.id);
-  }, [isHydrated, loadingData, providerGroups, modelIndex, sessions, activeSessionId, activeProviderId, activeModelId]);
+  }, [isHydrated, loadingData, pickerLoaded, providerGroups, pickerGroups, modelIndex, pickerIndex, sessions, activeSessionId, activeProviderId, activeModelId]);
 
   const updateSession = (sessionId, updater) => {
     setSessions((prev) => prev.map((session) => (session.id === sessionId ? updater(cloneSession(session)) : session)));
@@ -720,7 +783,8 @@ export default function BasicChatPageClient() {
   };
 
   const handleSelectProvider = (providerId) => {
-    const group = providerGroups.find((item) => item.providerId === providerId);
+    const group = providerGroups.find((item) => item.providerId === providerId)
+      || pickerGroups.find((item) => item.providerId === providerId);
     if (!group || group.models.length === 0) return;
     const nextModel = group.models[0];
 
@@ -746,7 +810,7 @@ export default function BasicChatPageClient() {
   };
 
   const handleSelectModel = (modelId) => {
-    const model = modelIndex.get(modelId);
+    const model = modelIndex.get(modelId) || pickerIndex.get(modelId);
     if (!model) return;
 
     const current = sessions.find((session) => session.id === activeSessionId);
@@ -1034,7 +1098,7 @@ export default function BasicChatPageClient() {
   };
 
   const regenerateFrom = async (session, userIndex, newContent) => {
-    const model = modelIndex.get(session.modelId) || activeModel;
+    const model = modelIndex.get(session.modelId) || pickerIndex.get(session.modelId) || activeModel;
     if (!model) return;
     const messages = session.messages || [];
     const userMessage = newContent === undefined ? { ...messages[userIndex] } : { ...messages[userIndex], content: newContent };
@@ -1134,7 +1198,7 @@ export default function BasicChatPageClient() {
     }
     if (userIndex === -1) return;
 
-    const model = modelIndex.get(session.modelId) || activeModel;
+    const model = modelIndex.get(session.modelId) || pickerIndex.get(session.modelId) || activeModel;
     if (!model) return;
 
     const assistantMessageId = createId();
@@ -1222,8 +1286,18 @@ export default function BasicChatPageClient() {
             <h1 className="truncate text-sm font-semibold tracking-tight text-text-main">
               {currentSession?.title || "New chat"}
             </h1>
-            <p className="truncate text-[11px] text-text-muted">
-              {activeModel ? `${activeModel.providerName} · ${activeModel.name}` : "No provider connected"}
+            <p className="flex items-center gap-1.5 truncate text-[11px] text-text-muted">
+              {activeModel ? (
+                <>
+                  <ProviderIcon
+                    providerId={activeModel.providerId}
+                    size={13}
+                    className="shrink-0 rounded-[3px]"
+                    fallbackText={activeModel.providerId?.slice(0, 2).toUpperCase()}
+                  />
+                  <span className="truncate">{activeModel.providerName} · {activeModel.name}</span>
+                </>
+              ) : "No provider connected"}
             </p>
           </div>
         </div>
@@ -1275,8 +1349,10 @@ export default function BasicChatPageClient() {
                       type="button"
                       onClick={() => handleSelectSession(session.id)}
                       className={cn(
-                        "w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left transition",
-                        isActive ? "bg-brand-500/10 text-text-main" : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                        "w-full flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition",
+                        isActive
+                          ? "border-brand-500/25 bg-brand-500/10 text-text-main"
+                          : "border-transparent text-text-muted hover:bg-surface-2 hover:text-text-main"
                       )}
                     >
                       <div className="min-w-0 flex-1">
@@ -1316,8 +1392,8 @@ export default function BasicChatPageClient() {
 
               {currentMessages.length === 0 ? (
                 <div className="flex min-h-[40vh] flex-col items-center justify-center px-6 text-center">
-                  <div className="mx-auto flex size-14 items-center justify-center rounded-full border border-border bg-surface-2 text-text-muted">
-                    <span className="material-symbols-outlined text-[24px]">chat</span>
+                  <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-brand-500/20 bg-gradient-to-br from-brand-500/15 to-transparent text-brand-500">
+                    <span className="material-symbols-outlined text-[26px]">chat</span>
                   </div>
                   <div className="mt-5 space-y-2">
                     <h2 className="text-base font-semibold text-text-main">Start a new conversation</h2>
@@ -1327,21 +1403,28 @@ export default function BasicChatPageClient() {
                   </div>
                   <div className="mt-8 flex flex-col gap-2 items-center">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-text-subtle">Model</p>
-                    <div className="grid w-full max-w-xs grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="grid w-full max-w-md grid-cols-2 gap-2 sm:grid-cols-4">
                       {modelOptions.slice(0, 4).map((option) => (
                         <button
                           key={option.value}
                           type="button"
                           onClick={() => handleSelectModel(option.value)}
                           className={cn(
-                            "flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-lg border text-xs transition",
+                            "group flex flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-3 text-xs transition-all duration-150",
                             activeModelId === option.value
-                              ? "bg-brand-500/10 border-brand-500/50 text-brand-600"
-                              : "border-border bg-surface text-text-main hover:bg-surface-2 hover:text-text-main"
+                              ? "border-brand-500 bg-brand-500/10 shadow-[0_0_0_1px_var(--color-brand-500)]"
+                              : "border-border-subtle bg-surface-2/50 hover:border-brand-500/40 hover:bg-surface-2"
                           )}
                         >
-                          <span className="material-symbols-outlined text-[16px]">smart_toy</span>
-                          <span className="truncate text-[10px]">{option.label}</span>
+                          <ProviderIcon
+                            providerId={activeProviderGroup?.providerId}
+                            size={20}
+                            className="rounded-[5px]"
+                            fallbackText={activeProviderGroup?.providerId?.slice(0, 2).toUpperCase()}
+                          />
+                          <span className={cn("w-full truncate text-[10px] font-medium", activeModelId === option.value ? "text-primary" : "text-text-main")}>
+                            {option.label}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -1354,7 +1437,7 @@ export default function BasicChatPageClient() {
                           key={index}
                           type="button"
                           onClick={() => setDraft(prompt)}
-                          className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-left text-text-muted transition hover:bg-surface-2 hover:text-text-main"
+                          className="rounded-xl border border-border-subtle bg-surface-2/50 px-3 py-2 text-xs text-left text-text-muted transition hover:border-brand-500/40 hover:bg-surface-2 hover:text-text-main"
                         >
                           {prompt}
                         </button>
@@ -1412,7 +1495,7 @@ export default function BasicChatPageClient() {
               ) : null}
 
               <div className="mx-auto w-full max-w-3xl px-2 pb-1">
-                <div className="rounded-2xl border border-border bg-surface shadow-sm px-3 py-2">
+                <div className="rounded-2xl border border-border bg-surface/90 px-3 py-2 shadow-sm backdrop-blur transition-all focus-within:border-brand-500/40 focus-within:ring-2 focus-within:ring-brand-500/15">
                   <div className="flex items-end gap-1.5">
                     <textarea
                       ref={textareaRef}
@@ -1440,8 +1523,14 @@ export default function BasicChatPageClient() {
                         onClick={() => setModelModalOpen(true)}
                         disabled={!activeProviderGroup || editingMessageId}
                         title={activeModel?.requestModel || "Select model"}
-                        className="flex items-center gap-1 rounded-[10px] bg-surface-2 py-1 pl-2 pr-1.5 text-[11px] text-text-main transition hover:ring-2 hover:ring-brand-500/30 disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-2/70 py-1 pl-1.5 pr-2 text-[11px] font-medium text-text-main transition hover:border-brand-500/40 hover:bg-surface-2 disabled:opacity-50"
                       >
+                        <ProviderIcon
+                          providerId={activeModel?.providerId}
+                          size={16}
+                          className="rounded-[4px]"
+                          fallbackText={activeModel?.providerId?.slice(0, 2).toUpperCase()}
+                        />
                         <span className="max-w-[9rem] truncate">{activeModel?.name || "Model"}</span>
                         <span className="material-symbols-outlined text-[14px] text-text-muted">expand_more</span>
                       </button>
@@ -1454,7 +1543,7 @@ export default function BasicChatPageClient() {
                         <button
                           onClick={editingMessageId ? saveEdit : sendMessage}
                           disabled={editingMessageId ? !editingDraft.trim() : !canSend}
-                          className="h-7 w-7 rounded-full flex items-center justify-center transition bg-brand-500 text-white hover:bg-brand-600 disabled:bg-surface-2 disabled:text-text-muted"
+                          className="h-7 w-7 rounded-full flex items-center justify-center transition bg-brand-500 text-white shadow-sm shadow-brand-500/30 hover:bg-brand-600 disabled:bg-surface-2 disabled:text-text-muted disabled:shadow-none"
                         >
                           <span className="material-symbols-outlined text-[15px]">{editingMessageId ? "save" : "arrow_upward"}</span>
                         </button>
@@ -1468,7 +1557,7 @@ export default function BasicChatPageClient() {
               </div>
 
               <p className="mx-auto mt-1 max-w-3xl px-4 pb-2 text-center text-[10px] text-text-subtle">
-                Model list is filtered from connected providers.
+                Model catalog comes from active providers — same list as live-request reroute.
               </p>
             </div>
           </div>
@@ -1567,7 +1656,7 @@ export default function BasicChatPageClient() {
       <ModelPickerModal
         isOpen={modelModalOpen}
         onClose={() => setModelModalOpen(false)}
-        groups={providerGroups}
+        groups={pickerGroups}
         availability={availability}
         currentModelId={activeModel?.id || ""}
         onSelect={(modelId) => {
