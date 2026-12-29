@@ -22,13 +22,13 @@ describe("System One provider registry", () => {
     expect(entry.models.some((model) => model.id.includes("nemotron-3_5-embed"))).toBe(false);
     expect(entry.models.find((model) => model.id === "thinkingmachines/inkling-2-small")).toMatchObject({ rpm: 20, rpd: 200 });
     expect(entry.models.find((model) => model.id === "thinkingmachines/inkling-2-mini")).toMatchObject({ contextLength: 1048576, rpm: 20, rpd: 200 });
-    expect(entry.models.find((model) => model.id === "nvidia/nemotron-3-ultra-550b-a55b")).toMatchObject({ contextLength: 1048576, rpm: 5, rpd: 20 });
+    expect(entry.models.find((model) => model.id === "nemotron-3-ultra-550b-a55b")).toMatchObject({ contextLength: 1048576, rpm: 5, rpd: 20, upstreamModelId: "nvidia/nemotron-3-ultra-550b-a55b" });
   });
 
   it("configures NVIDIA and Gemini decision models", async () => {
     const nvidia = REGISTRY.find((e) => e.id === "nvidia");
     expect(nvidia?.models.find((m) => m.id === "perplexity-ai/pplx-decider-v1.3")?.kind).toBe("systemone");
-    expect(nvidia?.models.find((m) => m.id === "nvidia/nemotron-3.5-decision-8b")?.kind).toBe("systemone");
+    expect(nvidia?.models.find((m) => m.id === "nemotron-3.5-decision-8b")?.kind).toBe("systemone");
     expect(PROVIDER_MEDIA.nvidia?.systemoneConfig?.baseUrl).toBe("https://integrate.api.nvidia.com/v1/systemone");
 
     const gemini = REGISTRY.find((e) => e.id === "gemini");

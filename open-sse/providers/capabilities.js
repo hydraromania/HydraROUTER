@@ -260,8 +260,9 @@ export const PROVIDER_CAPABILITIES = {
     // the OpenAI reasoning_effort wire instead: none|low|high|xhigh only.
     "qwen/qwen4-35b-a3b": { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
     "minimaxai/minimax-m3.1-flash": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 512000, maxOutput: 131072 },
-    "nvidia/nemotron-3.5-super-vl-120b-a12b": { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 131072 },
-    "nvidia/nemotron-3-ultra-550b-a55b": { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+    // Keyed by the registry id (bare, no "nvidia/" prefix — see registry/nvidia.js).
+    "nemotron-3.5-super-vl-120b-a12b": { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 131072 },
+    "nemotron-3-ultra-550b-a55b": { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
     "thinkingmachines/inkling-2-small": { contextWindow: 1000000 },
     "thinkingmachines/inkling-2-mini": { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
     "stepfun-ai/step-5-preview": { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 64000 },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Card, Button } from "@/shared/components";
 import { getProviderAlias } from "@/shared/constants/providers";
 import { useNotificationStore } from "@/store/notificationStore";
@@ -72,6 +72,47 @@ function Counter({ value, limit }) {
   return <div className="space-y-1"><div className="font-mono">{value}/{Number.isFinite(limit) ? limit : "∞"}</div><Progress used={value} limit={limit} /></div>;
 }
 
+function parseRpdCount(text) {
+  const t = String(text).trim();
+  if (t === "") return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) return null;
+  return n;
+}
+
+// Inline-editable "used" part of the RPD counter. Limit (YY) stays in the limits modal.
+function EditableRpdUsed({ value, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState(false);
+  const saving = useRef(false);
+  const reset = () => { setEditing(false); setError(false); setDraft(""); };
+  const commit = (fromBlur) => {
+    if (saving.current) return;
+    const n = parseRpdCount(draft);
+    if (n == null) { if (fromBlur) reset(); else setError(true); return; }
+    reset();
+    if (n !== value) {
+      saving.current = true;
+      Promise.resolve().then(() => onSave(n)).catch(() => {}).finally(() => { saving.current = false; });
+    }
+  };
+  if (!editing) {
+    return <button type="button" onClick={() => { setDraft(String(value)); setError(false); setEditing(true); }} title="Edit used RPD" className="cursor-text font-mono text-inherit underline decoration-dotted underline-offset-2 transition-colors hover:text-primary">{value}</button>;
+  }
+  return <input
+    autoFocus
+    type="number" min="0" step="1" inputMode="numeric"
+    value={draft}
+    onFocus={(e) => e.target.select()}
+    onChange={(e) => { setDraft(e.target.value); setError(false); }}
+    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(false); } else if (e.key === "Escape") { e.preventDefault(); reset(); } }}
+    onBlur={() => commit(true)}
+    title={error ? "Enter a non-negative whole number" : "Edit used RPD"}
+    className={`w-16 rounded border bg-black/5 px-1 py-0 text-center font-mono text-xs outline-none dark:bg-white/10 ${error ? "border-red-500" : "border-transparent focus:border-primary"}`}
+  />;
+}
+
 export default function RateLimitsTable({ providerId }) {
   const [rows, setRows] = useState([]);
   const [now, setNow] = useState(() => Date.now());
@@ -110,6 +151,14 @@ export default function RateLimitsTable({ providerId }) {
     try {
       await postAction({ provider: providerId, model: row.modelId, keyId: row.keyId, action: name }, "Action failed");
       load();
+    } catch (error) { notify.error(error.message); }
+  };
+
+  const handleRpdCommit = async (row, value) => {
+    try {
+      await postAction({ provider: providerId, model: row.modelId, keyId: row.keyId, action: "setCounter", counter: "rpd", value }, "Failed to set RPD");
+      notify.success(`RPD set to ${value} for ${row.connectionName}`);
+      await load();
     } catch (error) { notify.error(error.message); }
   };
 
@@ -310,7 +359,7 @@ export default function RateLimitsTable({ providerId }) {
                   </td>
                   <td className="min-w-28 p-3"><Counter value={row.rpm.used} limit={row.limits.rpm} /></td>
                   <td className="min-w-28 p-3"><Counter value={row.tpm.used} limit={row.limits.tpm} /></td>
-                  <td className="min-w-28 p-3"><Counter value={row.rpd.used} limit={row.limits.rpd} /></td>
+                  <td className="min-w-28 p-3"><div className="space-y-1"><div className="font-mono"><EditableRpdUsed value={row.rpd.used} onSave={(v) => handleRpdCommit(row, v)} /><span className="text-text-muted">/{Number.isFinite(row.limits.rpd) ? row.limits.rpd : "∞"}</span></div><Progress used={row.rpd.used} limit={row.limits.rpd} /></div></td>
                   <td className="p-3 font-mono">{row.count429 || 0}</td>
                   <td className="p-3"><Status row={row} now={now} /></td>
                   <td className="p-3 text-right flex items-center justify-end gap-1">
