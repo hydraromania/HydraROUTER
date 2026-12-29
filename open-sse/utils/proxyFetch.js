@@ -2,15 +2,22 @@ import { Readable } from "stream";
 import { MEMORY_CONFIG } from "../config/runtimeConfig.js";
 import { dbg } from "./debugLog.js";
 
-const originalFetch = globalThis.fetch;
+// ponytail: next dev can instantiate this module twice in one process (server
+// chunk + SSR chunk). Capture the true underlying fetch once, shared across
+// instances — otherwise instance #2's "original" is instance #1's patchedFetch
+// and rawFetch ping-pongs between them until RangeError (Maximum call stack
+// size exceeded) on every fetch. Upgrade path: single bundled copy if ever
+// guaranteed; the global markers below keep double-loads harmless meanwhile.
+const originalFetch = globalThis.__hydrarouterNativeFetch ??= globalThis.fetch;
 const proxyDispatchers = new Map();
 
 // Tests and embedders can replace globalThis.fetch after this module loads.
 // Use that replacement when present; otherwise keep the captured native fetch
-// to avoid recursing through the patched global implementation.
+// to avoid recursing through the patched global implementation. A foreign
+// patched copy (other module instance) unwraps to native too.
 async function rawFetch(url, options) {
   const current = globalThis.fetch;
-  const implementation = current && current !== patchedFetch ? current : originalFetch;
+  const implementation = current && current !== patchedFetch && !current.__isProxyPatched ? current : originalFetch;
   return implementation(url, options);
 }
 
@@ -431,8 +438,13 @@ async function patchedFetch(url, options = {}) {
   return proxyAwareFetch(url, options, null);
 }
 
-// Idempotency guard — only patch once to avoid wrapping multiple times
-if (globalThis.fetch !== patchedFetch) {
+// Idempotency guard — only patch once to avoid wrapping multiple times.
+// Keyed on a shared global marker, not `!== patchedFetch`: two module
+// instances each own a distinct patchedFetch, so the old check let the second
+// re-patch over the first and recreated the rawFetch ping-pong recursion.
+patchedFetch.__isProxyPatched = true;
+if (!globalThis.__hydrarouterProxyFetch) {
+  globalThis.__hydrarouterProxyFetch = patchedFetch;
   globalThis.fetch = patchedFetch;
 }
 
