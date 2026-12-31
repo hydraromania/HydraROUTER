@@ -148,7 +148,11 @@ export const MODEL_PRICING = {
   "gemini-2.5-pro":               { input: 2.00,  output: 12.00, cached: 0.25,  reasoning: 18.00,  cache_creation: 2.00  },
   "gemini-2.5-flash":             { input: 0.30,  output: 2.50,  cached: 0.03,  reasoning: 3.75,   cache_creation: 0.30  },
   "gemini-2.5-flash-lite":        { input: 0.15,  output: 1.25,  cached: 0.015, reasoning: 1.875,  cache_creation: 0.15  },
-  "gemini-decision-2":             { input: 0.10,  output: 0,     cached: 0,     reasoning: 0,      cache_creation: 0     },
+  // Router-tier decision model: no published per-token rate; anchored to
+  // router-tier pricing (models.dev routing-run/nemotron-3-ultra $0.10/$0.10).
+  // No explicit zeros — absent fields use the documented fallbacks (cached→input,
+  // reasoning→output, cache_creation→input).
+  "gemini-decision-2":             { input: 0.10,  output: 0.10 },
 
   // === Qwen ===
   "qwen3-coder-plus":             { input: 1.00,  output: 4.00,  cached: 0.50,  reasoning: 6.00,   cache_creation: 1.00  },
@@ -201,11 +205,13 @@ export const MODEL_PRICING = {
   // === Muse (Meta Model API) ===
   // Rates from https://dev.meta.ai/docs/pricing-rate-limits (contributor tier:
   // cheaper, Meta may train on the data).
-  "muse-spark-1.3":                { input: 1.25, output: 4.25, cached: 0.15,  reasoning: 4.25,   cache_creation: 0 },
-  "muse-spark-1.2":                { input: 1.25, output: 4.25, cached: 0.15,  reasoning: 4.25,   cache_creation: 0 },
-  "muse-spark-1.1":                { input: 1.25, output: 4.25, cached: 0.15,  reasoning: 4.25,   cache_creation: 0 },
-  "muse-spark-1.3-contributor":    { input: 0.10, output: 0.20, cached: 0.002, reasoning: 0.20,   cache_creation: 0 },
-  "muse-spark-1.2-contributor":    { input: 0.10, output: 0.20, cached: 0.002, reasoning: 0.20,   cache_creation: 0 },
+  // Meta publishes no cache-write rate (only cache-read); cache_creation falls
+  // back to input per calculateCostFromTokens, so the field stays absent.
+  "muse-spark-1.3":                { input: 1.25, output: 4.25, cached: 0.15,  reasoning: 4.25 },
+  "muse-spark-1.2":                { input: 1.25, output: 4.25, cached: 0.15,  reasoning: 4.25 },
+  "muse-spark-1.1":                { input: 1.25, output: 4.25, cached: 0.15,  reasoning: 4.25 },
+  "muse-spark-1.3-contributor":    { input: 0.10, output: 0.20, cached: 0.002, reasoning: 0.20 },
+  "muse-spark-1.2-contributor":    { input: 0.10, output: 0.20, cached: 0.002, reasoning: 0.20 },
 
   // === OpenRouter fallback ===
   "auto":                         { input: 2.00,  output: 8.00,  cached: 1.00,  reasoning: 12.00,  cache_creation: 2.00  },
@@ -342,7 +348,27 @@ export const PROVIDER_PRICING = {
     "z-ai/glm-5-turbo": { input: 1.2, output: 4.0, cached: 0.24, reasoning: 4.0 },
     "z-ai/glm-5.1": { input: 1.05, output: 3.5, cached: 0.525, reasoning: 3.5 },
     "z-ai/glm-5.2": { input: 1.4, output: 4.4, cached: 0.26, reasoning: 4.4 },
-    "z-ai/glm-5.3-free": { input: 0, output: 0, cached: 0, reasoning: 0 },
+    // Free variant on TokenRouter bills $0, but the paid z-ai/glm-5.3 lane on
+    // the same channel sets the market rate (ratio 0.385 → 0.77/2.42/0.143).
+    "z-ai/glm-5.3-free": { input: 0.77, output: 2.42, cached: 0.143, reasoning: 2.42 },
+  },
+  // NVIDIA NIM (integrate.api.nvidia.com). NIM itself publishes no per-token
+  // rate, so these are the OpenRouter /api/v1/models rates (Dec 2026) for the
+  // same models, in $/1M tokens. Keys are registry ids as requested by clients.
+  // Decision models (kind: systemone) have no published rate anywhere; they are
+  // priced at router tier ($0.10/$0.10, cf. models.dev routing-run/nemotron-3-ultra).
+  nvidia: {
+    "moonshotai/kimi-k3.1-pro":         { input: 0.30,    output: 8.00,  cached: 0.15,    reasoning: 8.00 },
+    "minimaxai/minimax-m3.1-flash":     { input: 0.15,    output: 0.60,  cached: 0.015,   reasoning: 0.60 },
+    "stepfun-ai/step-5-preview":        { input: 1.00,    output: 2.70,  cached: 0.10,    reasoning: 2.70 },
+    "nemotron-3.5-super-vl-120b-a12b":  { input: 0.15,    output: 0.47,  cached: 0.02,    reasoning: 0.47 },
+    "nemotron-3.5-decision-8b":         { input: 0.10,    output: 0.10 },
+    "nemotron-3-ultra-550b-a55b":       { input: 0.30,    output: 1.20,  cached: 0.06,    reasoning: 1.20 },
+    "thinkingmachines/inkling-2-small": { input: 0.19,    output: 1.50,                   reasoning: 1.50 },
+    "thinkingmachines/inkling-2-mini":  { input: 0.02475, output: 0.099, cached: 0.01176, reasoning: 0.099 },
+    "qwen/qwen4-35b-a3b":               { input: 0.06,    output: 0.36,  cached: 0.003,   reasoning: 0.36 },
+    "perplexity-ai/pplx-decider-v1.3":  { input: 0.10,    output: 0.10 },
+    "z-ai/glm-5-3-flash":               { input: 0.075,   output: 0.25,  cached: 0.015,   reasoning: 0.25 },
   },
 };
 
